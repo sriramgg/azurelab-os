@@ -72,6 +72,26 @@ def run():
                             page = browser.new_page(viewport={"width":width,"height":height})
                             page.goto(BASE)
                             page.wait_for_function("Object.keys(catalog).length >= 40 && resources.length > 0")
+                            assert page.locator("html").get_attribute("data-theme") == "light"
+                            assert page.get_by_text("Local learning workspace", exact=True).is_visible()
+                            page.locator("#globalSearch").fill("Front Door")
+                            assert page.get_by_role("heading", name="Search results").is_visible()
+                            assert page.locator(".servicecard").filter(has=page.get_by_text("Front Door", exact=True)).count() >= 1
+                            check_fit(page,f"{width}x{height} global search")
+                            page.evaluate("navigate('services')")
+                            page.locator("#serviceFilter").fill("Front Door")
+                            assert page.locator(".servicecard").filter(has=page.get_by_text("Front Door", exact=True)).count() == 1
+                            check_fit(page,f"{width}x{height} service filter")
+                            page.locator("#serviceFilter").fill("")
+                            page.locator(".categorystrip").get_by_role("button", name="Networking", exact=True).click()
+                            assert page.locator(".servicecard").filter(has=page.get_by_text("Virtual Machine", exact=True)).count() == 0
+                            check_fit(page,f"{width}x{height} filtered category")
+                            page.evaluate("navigate('overview')")
+                            page.locator("#theme").click()
+                            assert page.locator("html").get_attribute("data-theme") == "dark"
+                            check_fit(page,f"{width}x{height} dark theme")
+                            page.locator("#theme").click()
+
                             for route in PAGES + page.evaluate("Object.keys(catalog)"):
                                 page.evaluate("(p)=>navigate(p)",route)
                                 check_fit(page,f"{width}x{height} {route}")

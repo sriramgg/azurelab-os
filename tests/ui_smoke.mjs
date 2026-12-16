@@ -15,6 +15,18 @@ const run=s=>vm.runInContext(s,context);
 for(let i=0;i<50&&!run('Object.keys(catalog).length && resources.length');i++)await new Promise(r=>setTimeout(r,100));
 assert(run('Object.keys(catalog).length>=40 && resources.length>0'));
 for(const p of ['overview','services','resources','activity','topology','connectivity','labs','platform-labs','advanced-labs','settings','cost']){run('page='+JSON.stringify(p)+';render()');assert(document.getElementById('main').innerHTML.includes('pagehead'),p)}
+run('page="services";serviceFilter="Front Door";render()');
+assert(document.getElementById('main').innerHTML.includes('Front Door'));
+assert(!document.getElementById('main').innerHTML.includes('data-kind="Virtual Machine"'));
+run('serviceFilter="";serviceCategory="Networking";render()');
+assert(document.getElementById('main').innerHTML.includes('data-kind="Front Door"'));
+assert(!document.getElementById('main').innerHTML.includes('data-kind="Virtual Machine"'));
+run('serviceCategory="All services";query="Front Door";page="search";render()');
+assert(document.getElementById('main').innerHTML.includes('Search results'));
+assert(document.getElementById('main').innerHTML.includes('Front Door'));
+run('query="";page="overview";render()');
+assert(document.getElementById('main').innerHTML.includes('Local learning workspace'));
+assert(run('isDestructiveAction("storage_delete")&&!isDestructiveAction("inspect")'));
 const kinds=run('Object.keys(catalog)');let wizardSections=0,detailSections=0;
 for(const k of kinds){
  run('page='+JSON.stringify(k)+';render()');assert(document.getElementById('main').innerHTML.includes('pagehead'),k);

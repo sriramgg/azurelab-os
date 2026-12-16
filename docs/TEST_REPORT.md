@@ -1,3 +1,15 @@
+# Verification — v1.3 cloud learning portal
+
+- Includes v1.2 responsive layout and all 40 service types.
+- Local regression: 34/34 backend tests, all JavaScript syntax checks and live API render/state smoke passed (40 service lists, 213 wizard sections, 54 resource detail pages, 287 settings sections, and 11 common pages plus search/filter safety checks).
+- Prior v1.2 GitHub Actions run completed successfully.
+- v1.3 introduces global resource/service search, category filtering, direct create actions, expandable navigation, light/dark themes and confirmation for deleting training entries.
+- Browser viewport regression extended to check search, catalog filters and theme transitions.
+- Real-browser validation is run through GitHub Actions. See the Actions tab for the latest commit result. Local Chromium executable is unavailable.
+- Optional portal password and allowlisted Docker actions remain independent of simulated cloud identities; no real Azure account is connected.
+
+---
+
 # Verification — v1.2 responsive workbench
 
 - Regression: all 34 backend tests passed; JavaScript parser checks passed for all three scripts.

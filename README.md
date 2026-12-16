@@ -1,4 +1,4 @@
-# AzureLab OS 1.2 — Responsive advanced cloud workbench
+# AzureLab OS 1.3 — Cloud learning portal
 
 One independent Azure-inspired project for learning cloud engineering, networking, DevOps, identity and operations. The interface is original. It does not reproduce the Microsoft Azure Portal pixel-for-pixel or access a real Azure subscription.
 
@@ -13,6 +13,12 @@ One independent Azure-inspired project for learning cloud engineering, networkin
 5. Use **All services** to browse 40 service types. Open a service to create resources through its multi-step wizard. Review + validate before creating. Click a resource name to open its section-by-section settings and Service operations.
 6. Deploy **Guided labs** (hub/spoke), **Platform lab** (CI/CD, identity, DR, compute) and **Advanced architecture** (named Front Door + Application Gateway, AKS and static origins). All three scenarios can coexist.
 7. Press Ctrl+C to stop.
+
+### New in v1.3
+- Default light engineering console with an original navy/blue color system, optional dark mode, and responsive layouts.
+- Home shortcuts, recent resources, guided labs, grouped expandable navigation, searchable service catalog, and global resource/service search.
+- Direct create actions and clearer local-simulation guidance. Removing simulated data entries requires user confirmation. Real local Docker actions retain explicit opt-in and server-side ownership safeguards.
+- No real Azure login, charges, credentials or resource deployment. Optional local password and Docker configuration are described below; use dummy data.
 
 ### Screen fit and navigation
 
