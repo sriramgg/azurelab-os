@@ -1,0 +1,40 @@
+trigger:
+- main
+pool:
+  vmImage: ubuntu-latest
+stages:
+- stage: Build
+  jobs:
+  - job: Test
+    steps:
+    - task: UsePythonVersion@0
+      inputs:
+        versionSpec: '3.12'
+    - script: |
+        python -m pip install -r requirements-dev.txt
+        python -m unittest discover -s tests -v
+        python -m compileall -q backend
+      displayName: Build validation and unit tests
+- stage: Scan
+  dependsOn: Build
+  jobs:
+  - job: Audit
+    steps:
+    - task: UsePythonVersion@0
+      inputs:
+        versionSpec: '3.12'
+    - script: |
+        python -m pip install -r requirements-dev.txt pip-audit
+        python -m pip_audit
+      displayName: Dependency vulnerability scan
+- stage: Deploy
+  dependsOn: Scan
+  jobs:
+  - deployment: TrainingDeployment
+    environment: AzureLab-Learning
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - script: echo "Training deployment approved; no infrastructure provisioned."
+            displayName: Safe deployment placeholder

@@ -1,0 +1,16 @@
+---
+- name: Local training playbook (no machine configuration changes)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    app_name: azurelab
+    environment: learning
+  tasks:
+    - name: Show planned deployment settings
+      ansible.builtin.debug:
+        msg: "Configure {{ app_name }} for {{ environment }}"
+    - name: Validate environment
+      ansible.builtin.assert:
+        that:
+          - environment in ['learning', 'development', 'staging']
