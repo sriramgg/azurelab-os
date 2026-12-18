@@ -255,9 +255,12 @@ async function more() {
     catch(e) { console.error('ROUTE',hash,e.message.slice(0,200));failures.push([hash,e.message]);if(failures.length>20) throw e;await page.goto(base);await page.locator('main').waitFor(); }
   }
   const resource = (name,sec) => '#/resource/'+encodeURIComponent(fixture.cloud.resources.find(x=>x.name===name).id)+'/'+sec;
-  async function untilDisk(check,label) {
+  async function untilDisk(check,label,file='nube.json') {
     for(let i=0;i<60;i++){
-      if(check(read()) && check(read(mirror))){checks.push(label);return;}
+      if ([data,mirror].every(dir => fs.existsSync(path.join(dir,file)) && check(read(dir,file)))) {
+        checks.push(label);
+        return;
+      }
       await page.waitForTimeout(110);
     }
     throw Error(label+' did not persist');
@@ -277,10 +280,8 @@ async function more() {
   await untilDisk(s=>s.resources.find(x=>x.name==='vm-lab').tags?.environment==='qa-edited','Existing VM tag edited and saved');
   await goto('#/academy/level/1/lesson/l1-nube');
   await page.locator('main .btn-row .btn.primary').last().click();
-  await page.waitForTimeout(850);
-  assert.ok(read(data,'academia.json').lessons['l1-nube']);
+  await untilDisk(s=>s.lessons['l1-nube'],'Lesson completion synced to academia.json','academia.json');
   assert.deepEqual(read(mirror,'academia.json'),read(data,'academia.json'));
-  checks.push('Lesson completion synced to academia.json');
   await goto('#/resources');
   await page.locator('.list-toolbar input').first().fill('vm-lab');
   await page.locator('main').getByText('vm-lab',{exact:true}).first().waitFor();
