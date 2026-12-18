@@ -15,7 +15,7 @@ export function op(ctx: AzCtx, a: Args = {}): OpOpts {
 export function requireRg(ctx: AzCtx, name: string | undefined): ResourceGroup {
   if (!name) throw cliError('the following arguments are required: --resource-group/-g', undefined, true);
   const rg = findRg(ctx.subscriptionId, name);
-  if (!rg) throw new ArmError('ResourceGroupNotFound', `Resource group '${name}' could not be found.`, 404, 'Lista tus grupos con: az group list -o table');
+  if (!rg) throw new ArmError('ResourceGroupNotFound', `Resource group '${name}' could not be found.`, 404, 'List your groups with: az group list -o table');
   return rg;
 }
 

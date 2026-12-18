@@ -75,7 +75,7 @@ A role assigned in the **subscription** is inherited in all its groups and resou
 
 ## Control plane versus data plane
 
-Roles such as Owner or Contributor manage **resources** (create a storage account, key store...). Read **data** (blobs, secrets) requires data roles (*Storage Blob Data ...*, *Key Vault Secrets ...*). That's why an Owner can't read a secret if it isn't assigned a data role.
+Roles such as Owner or Contributor manage **resources** (create a storage account, key vault...). Read **data** (blobs, secrets) requires data roles (*Storage Blob Data ...*, *Key Vault Secrets ...*). That's why an Owner can't read a secret if it isn't assigned a data role.
 
 \`\`\`bash
 RG_ID=$(az group show -n rg-nivel6 --query id -o tsv)
@@ -96,7 +96,7 @@ Gives only the necessary permissions, in the required scope, for as long as nece
 ## Permit models
 
 - **Azure RBAC (recommended)**: roles *Key Vault Secrets Officer* (read and write secrets) and *Key Vault Secrets User* (read only), assigned in IAM.
-- **Access Directives** (inherited): defined permits within the warehouse.
+- **Access policies** (inherited): defined permits within the vault.
 
 \`\`\`bash
 az keyvault create -g rg-nivel6 -n kv-{{user}}-01 --enable-rbac-authorization true
@@ -108,14 +108,14 @@ az keyvault secret show --vault-name kv-{{user}}-01 -n DbPassword --query value 
 
 ## Temporary elimination
 
-A removed secret or warehouse is preserved (90 days by default) and can **recover**. With the **purge protection**, no one can permanently delete it before time.
+A removed secret or vault is preserved (90 days by default) and can **recover**. With the **purge protection**, no one can permanently delete it before time.
 
 ## Key piece: identity managed + reference to Key Vault
 
 How does an application read a secret without having another password to access the store? With a **managed identity**:
 
 1. Activate the web app identity: \`az webapp identity assign\`.
-2. Give that identity the role **Key Vault Secrets User** in the warehouse.
+2. Give that identity the role **Key Vault Secrets User** in the vault.
 3. In the app settings, use a **reference**:
 
 \`\`\`
@@ -163,9 +163,9 @@ In the portal: **Microsoft Entra ID** → Users / Groups, and in the resource gr
       minutes: 10,
       scenario: 'The database password is written in a configuration file. Move it to Key Vault.',
       steps: [
-        { id: 'kv', title: 'Creates a key store in rg-nivel6 with the RBAC model', check: (c) => { const kv = kv6(c); if (!kv) return 'There is no key store in rg-nivel6.'; return kv.properties.enableRbacAuthorization ? true : 'The warehouse must use the RBAC permission model.'; } },
+        { id: 'kv', title: 'Creates a key vault in rg-nivel6 with the RBAC model', check: (c) => { const kv = kv6(c); if (!kv) return 'There is no key vault in rg-nivel6.'; return kv.properties.enableRbacAuthorization ? true : 'The vault must use the RBAC permission model.'; } },
         { id: 'denied', title: 'Try creating a secret before you have permissions (see Forbidden)', check: (c) => c.tried(/keyvault secret set/) || 'Try az keyvault secret set... to see the error.' },
-        { id: 'role', title: 'Assign the role Key Vault Secrets Officer in the warehouse', check: (c) => { const kv = kv6(c); return kv && c.hasRole(c.me.objectId, 'Key Vault Secrets Officer', kv.name) ? true : 'You don\'t have Key Vault Secrets Officer in the warehouse.'; } },
+        { id: 'role', title: 'Assign the role Key Vault Secrets Officer in the vault', check: (c) => { const kv = kv6(c); return kv && c.hasRole(c.me.objectId, 'Key Vault Secrets Officer', kv.name) ? true : 'You don\'t have Key Vault Secrets Officer in the vault.'; } },
         { id: 'secret', title: 'Create the secret DbPassword', check: (c) => { const kv = kv6(c); const sec = kv?.data?.secrets?.DbPassword; return sec && !sec.deleted ? true : 'There is no secret DbPassword.'; } },
         { id: 'read', title: 'Read the value of the secret from the CLI', check: (c) => c.ran(/keyvault secret show/) || 'Use az keyvault secret show... --query value -or tsv' },
       ],
@@ -275,7 +275,7 @@ az webapp browse -g rg-nivel7 -n app-{{user}}-01      # abrir en el navegador
 The code must not carry values that change between environments (URLs, connection strings, *feature flags*). They are configured in the app and arrive as **environment variables** (twelve-factor app):
 
 \`\`\`bash
-az webapp config appsettings set -g rg-nivel7 -n <app> --settings GREETING="Hola desde producción" ENTORNO=prod
+az webapp config appsettings set -g rg-nivel7 -n <app> --settings GREETING="Hello from production" ENTORNO=prod
 \`\`\`
 
 In Node.js: \`process.env.GREETING\`. Changing the settings restarts the app, but **no** requires redeploying.
@@ -336,8 +336,8 @@ If the \`.env\` travels in the zip:
 \`\`\`bash
 cd ~/samples/app-node
 zip -r ~/app.zip . -x ".env" "node_modules/*"   # el .env y las dependencias, fuera
-unzip -l ~/app.zip                               # revisa la lista de ficheros
-az webapp config appsettings set -g rg-nivel7 -n <app> --settings APP_ENV=produccion
+unzip -l ~/app.zip                               # inspect the file list
+az webapp config appsettings set -g rg-nivel7 -n <app> --settings APP_ENV=production
 \`\`\`
 
 And better yet: deploy **from a pipeline**. The agent only has what is in the commit, so a \`.env\` ignored by Git doesn't even exist there.
@@ -445,7 +445,7 @@ The level **Basic** only supports queues: themes need **Standard**. CLI manages 
         { id: 'plan', title: 'Creates a App Service Linux (B1) plan in rg-nivel7', check: (c) => (c.one(T.plan, (r) => c.inRg('rg-nivel7')(r) && !!r.properties.reserved) ? true : 'There is no Linux plan in rg-nivel7.') },
         { id: 'app', title: 'Create a web app with the Node 20 LTS stack', check: (c) => { const s = c.site('rg-nivel7'); if (!s) return 'There is no web app in rg-nivel7.'; return /NODE/i.test(s.properties.siteConfig?.linuxFxVersion ?? '') ? true : 'The web app must use the Node stack.'; } },
         { id: 'deploy', title: 'Deploy ~/samples/app-node as zip', check: (c) => (c.site('rg-nivel7')?.data?.content?.files?.['server.js'] ? true : 'The app does not yet have server.js deployed.') },
-        { id: 'http', title: 'Check that the app responds "Hola desde Azure Lab"', check: (c) => { const s = c.site('rg-nivel7'); return s && c.httpOk(siteUrl(s), 'Hola desde Azure Lab') ? true : 'The URL in the app still doesn\'t return the greeting.'; } },
+        { id: 'http', title: 'Check that the app responds "Hello from Azure Lab"', check: (c) => { const s = c.site('rg-nivel7'); return s && (c.httpOk(siteUrl(s), 'Hello from Azure Lab') || c.httpOk(siteUrl(s), 'Hola desde Azure Lab')) ? true : 'The URL in the app still doesn\'t return the greeting.'; } },
       ],
       solution: `\`\`\`bash
 az group create -n rg-nivel7 -l westeurope
@@ -470,7 +470,7 @@ curl https://$APP.azurewebsites.net
       ],
       solution: `\`\`\`bash
 APP=$(az webapp list -g rg-nivel7 --query "[0].name" -o tsv)
-az webapp config appsettings set -g rg-nivel7 -n $APP --settings GREETING="¡Rebajas de otoño!"
+az webapp config appsettings set -g rg-nivel7 -n $APP --settings GREETING="Autumn sale!"
 curl https://$APP.azurewebsites.net
 \`\`\``,
     },
@@ -480,26 +480,26 @@ curl https://$APP.azurewebsites.net
       summary: 'Local vs. App Settings, a clean package and Kudu to check it out.',
       difficulty: 'Media',
       minutes: 12,
-      scenario: 'Marta has deployed from her laptop with `zip -r app.zip .` and her **.env traveled within the package**. Now production says "Entorno: portatil-marta" and her database password is on the server. Fix it as a professional would. *(When you press Start, you simulate the deployment of Marta in your rg-nivel7 web app.)*',
+      scenario: 'Marta has deployed from her laptop with `zip -r app.zip .` and her **.env traveled within the package**. Now production says "Environment: marta-laptop" and her database password is on the server. Fix it as a professional would. *(When you press Start, you simulate the deployment of Marta in your rg-nivel7 web app.)*',
       setup: async () => {
         const site = getState().resources.find((r) => ciEq(r.type, T.site) && ciEq(r.resourceGroup, 'rg-nivel7'));
         if (!site) return;
-        const marta = '# Configuración del portátil de Marta\nAPP_ENV=portatil-marta\nDB_PASSWORD=Marta-1234!\n';
+        const marta = '# Local configuration for Marta\nAPP_ENV=marta-laptop\nDB_PASSWORD=Marta-1234!\n';
         await deployContent(site.id, { ...TEMPLATES['app-node'].files, '.env': marta }, { principal: portalPrincipal(), deployer: 'ZipDeploy', message: 'Despliegue manual desde el portátil de Marta' });
       },
       steps: [
-        { id: 'see', title: 'Check with curl that production shows ‘Entorno: portatil-marta’', detail: 'See also the portal: web app → **Advanced tools (Kudu)**. You will see Marta\'s `.env` in `/home/site/wwwroot`, with its password.', check: (c) => c.ran(/curl\b.*azurewebsites\.net/) || 'Run curl against the URL of your web app.' },
+        { id: 'see', title: 'Check with curl that production shows ‘Environment: marta-laptop’', detail: 'See also the portal: web app → **Advanced tools (Kudu)**. You will see Marta\'s `.env` in `/home/site/wwwroot`, with its password.', check: (c) => c.ran(/curl\b.*azurewebsites\.net/) || 'Run curl against the URL of your web app.' },
         { id: 'local', title: 'Create a local .env file in ~/samples/app-node (e.g. APP_ENV=local)', check: (c) => (/^\s*APP_ENV\s*=/m.test(c.file('samples/app-node/.env') ?? '') ? true : 'There is no ~/samples/app-node/.env with APP_ENV.') },
-        { id: 'setting', title: 'Define APP_ENV=produccion in the application settings', check: (c) => { const s = c.site('rg-nivel7'); return s && /^producci[oó]n$/i.test(envFor(s).APP_ENV ?? '') ? true : 'The web app does not have the APP_ENV=produccion configuration.'; } },
+        { id: 'setting', title: 'Define APP_ENV=production in the application settings', check: (c) => { const s = c.site('rg-nivel7'); return s && /^produc(?:tion|ci[oó]n)$/i.test(envFor(s).APP_ENV ?? '') ? true : 'The web app does not have the APP_ENV=production configuration.'; } },
         { id: 'clean', title: 'Redeploy without .env after checking the package with unzip -l', check: (c) => { const s = c.site('rg-nivel7'); const ct = s?.data?.content; if (!ct?.files?.['server.js'] || new Date(ct.deployedAt).getTime() < c.since) return 'There hasn\'t been any deployment of yours since you started the lab.'; return ct.files['.env'] === undefined ? true : 'The deployed package continues to include .env: exclude it with zip -x ".env".'; } },
-        { id: 'http', title: 'Check that the page shows "Entorno: produccion"', check: (c) => { const s = c.site('rg-nivel7'); return s && c.httpOk(siteUrl(s), /Entorno: producci[oó]n/i) ? true : 'The page still does not show "Entorno: produccion".'; } },
+        { id: 'http', title: 'Check that the page shows "Environment: production"', check: (c) => { const s = c.site('rg-nivel7'); return s && c.httpOk(siteUrl(s), /(?:Environment|Entorno): produc(?:tion|ci[oó]n)/i) ? true : 'The page still does not show "Environment: production".'; } },
       ],
       solution: `\`\`\`bash
 APP=$(az webapp list -g rg-nivel7 --query "[0].name" -o tsv)
 curl -s https://$APP.azurewebsites.net
 cd ~/samples/app-node
-printf 'APP_ENV=local\\nGREETING=Hola desde mi portátil\\n' > .env
-az webapp config appsettings set -g rg-nivel7 -n $APP --settings APP_ENV=produccion
+printf 'APP_ENV=local\\nGREETING=Hello from my laptop\\n' > .env
+az webapp config appsettings set -g rg-nivel7 -n $APP --settings APP_ENV=production
 zip -qr ~/app-limpia.zip . -x ".env" "node_modules/*"
 unzip -l ~/app-limpia.zip
 az webapp deploy -g rg-nivel7 -n $APP --src-path ~/app-limpia.zip --type zip
@@ -664,7 +664,7 @@ az servicebus queue show -g rg-nivel7 --namespace-name $SB -n facturas --query c
     { q: 'How does an application configuration get to your Node.js code?', options: ['Like a config.json file', 'As an environment variable (process.env)', 'For a request HTTP', 'You have to read it from Azure\'s API'], answer: 1, explain: 'App Service exposes the settings as environment variables.' },
     { q: 'By default, who can connect to an Azure SQL server?', options: ['All Internet', 'No one until you create firewall rules', 'Only Azure', 'Only the portal'], answer: 1, explain: 'The server firewall blocks all connections until you allow specific IPs.' },
     { q: 'You deploy with `zip -r app.zip .` and in the folder there is a `.env`. What about it?', options: ['App Service deletes it when deployed', 'Travel in the package and stay in /home/site/wwwroot', 'zip ignores hidden files', 'Azure turns it into App Settings'], answer: 1, explain: 'Azure does not filter anything: what goes in the package comes into production. Exclude it with zip -x ".env" and put the settings in App Settings or Key Vault.' },
-    { q: 'There is a `.env` with APP_ENV=local on the server and an App Setting APP_ENV=produccion. What value do you see an app that uses dowryv?', options: ['local', 'produccion', 'Both of you.', 'None: app fails'], answer: 1, explain: 'dowrynv never overwrites a variable that already exists, and App Service creates the App Settings before it starts your code.' },
+    { q: 'There is a `.env` with APP_ENV=local on the server and an App Setting APP_ENV=production. Which value does the app read when it uses dotenv?', options: ['local', 'production', 'Both values', 'None: app fails'], answer: 1, explain: 'By default, dotenv preserves existing variables. App Service sets the environment before the app starts.' },
     { q: 'What DNS record do you use for www.contoso.com to target miapp.azurewebsites.net?', options: ['A', 'CNAME', 'MX', 'TXT'], answer: 1, explain: 'A CNAME is an alias from one name to another name; App Service checks it before accepting the custom domain.' },
     { q: 'Three services must react to the same "order created" event. What do you use in Service Bus?', options: ['One line per service and that the producer sends three times', 'A topic with a service subscription', 'A single shared queue', 'Basic level'], answer: 1, explain: 'In one topic each subscription receives its own copy of the message; in a queue each message is processed by a single consumer.' },
   ],

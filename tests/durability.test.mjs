@@ -84,3 +84,39 @@ it('keeps Academy and cloud in different files',async()=>{
   expect(await disk(mirror,'academia.json')).toBe(lesson);
 });
 
+
+const points = async()=> (await fetch(base+'/api/backups')).json();
+it('rotates three snapshots, protects stale writes and restores through a revision checked save',async()=>{
+  let rev='new';
+  for (let i=0;i<6;i++) {
+    const x=JSON.parse(cloud);
+    x.me.upn='student'+i+'@lab.test';
+    rev=(await (await put(JSON.stringify(x),rev)).json()).rev;
+  }
+  const list=await points();
+  expect(list).toHaveLength(3);
+  expect((await put(cloud,'new')).status).toBe(409);
+  expect(await points()).toEqual(list);
+  const prev=await fetch(base+list[0].url);
+  expect(prev.headers.get('content-disposition')).toContain('attachment');
+  const text=await prev.text();
+  expect(JSON.parse(text).me.upn).toBe('student4@lab.test');
+  expect((await put(text,rev)).status).toBe(200);
+  expect(await disk(mirror)).toBe(text);
+  expect((await fetch(base+list[2].url)).status).toBe(404);
+});
+it('keeps separate Academy recovery points, throttles regular saves and rejects corrupt downloads',async()=>{
+  const academy='azlab:academy:v1';
+  const save=async(done,rev)=> (await (await put(JSON.stringify({v:1,steps:{},quiz:{},done}),rev,academy)).json()).rev;
+  const a=await save({one:true},'new');
+  const b=await save({one:true,two:true},a);
+  const c=await save({one:true,two:true,three:true},b);
+  expect(await points()).toHaveLength(1);
+  await save({},c);
+  const list=await points();
+  expect(list).toHaveLength(2);
+  expect((await (await fetch(base+list[0].url)).json()).done.three).toBe(true);
+  for(const p of list) await writeFile(join(data,'snapshots',p.url.split('/')[3]),'{}');
+  expect((await fetch(base+(await points())[0].url)).status).toBe(422);
+  expect(JSON.parse(await disk(data,'academia.json')).done).toEqual({});
+});

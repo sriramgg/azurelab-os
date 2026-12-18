@@ -352,7 +352,7 @@ az group create -n $RG -l $LOCATION
 echo "Creado $RG en $LOCATION"
 \`\`\`
 
-No spaces around the \`=\`. Use double quotes if the value has spaces: \`NOMBRE="Mi app"\`.
+No spaces around the \`=\`. Use double quotes if the value has spaces: \`NAME="My app"\`.
 
 ## Command replacement $( )
 

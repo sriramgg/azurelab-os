@@ -16,6 +16,8 @@ export interface KMeta {
 }
 
 export interface KContainer {
+  readinessProbe?:HttpCheck;
+  livenessProbe?:HttpCheck;
   name: string;
   image: string;
   ports?: { name?: string; containerPort: number; protocol?: string }[];
@@ -67,6 +69,8 @@ export interface KEvent {
 }
 
 export interface KPod {
+  ready?:boolean;
+  checks?: Partial<Record<'readiness'|'liveness',{failures:number;next:number}>>;
   meta: KMeta;
   owner?: { kind: 'ReplicaSet' | 'None'; name: string };
   node: string | null;
@@ -107,7 +111,7 @@ export interface KubeState {
   services: KService[];
   configmaps: KSimple[];
   secrets: KSimple[];
-  hpas: { meta: KMeta; target: string; min: number; max: number; cpu: number }[];
+  hpas: { meta: KMeta; target: string; min: number; max: number; cpu: number; demand?:number }[];
   ingresses: { meta: KMeta; rules: any[] }[];
   events: KEvent[];
   ipCounter: number;
@@ -356,6 +360,76 @@ function envOf(c: KContainer, k: KubeState, ns: string): Record<string, string> 
   return out;
 }
 
+type HttpCheck = {httpGet:{port:number;path:string};failureThreshold:number;periodSeconds:number};
+
+function healthSpec(spec:any):HttpCheck | undefined {
+  if (spec == null) return undefined;
+  const path=spec.httpGet?.path ?? '/';
+  const failureThreshold=Number(spec.failureThreshold ?? 3);
+  const periodSeconds=Number(spec.periodSeconds ?? 5);
+  if (!spec.httpGet || typeof path !== 'string' || !path.startsWith('/') ||
+      !Number.isInteger(failureThreshold) || failureThreshold<1 || !Number.isInteger(periodSeconds) || periodSeconds<1)
+    throw new Error('Use HTTP probes with a numeric port, a path beginning with / and positive timing values.');
+  return { httpGet:{port:portNumber(Number(spec.httpGet.port)),path},failureThreshold,periodSeconds };
+}
+
+export function readyPod(p:KPod) {
+  return p.status==='Running' && p.ready!==false;
+}
+
+function checkHealth(k:KubeState,pod:KPod,cluster:Resource,s:CloudState) {
+  const c=pod.containers[0];
+  if (!c?.readinessProbe && !c?.livenessProbe) return false;
+  const res=resolveImage(c.image,kubeletPrincipal(cluster),s);
+  const env={...res.pkg?.env,...envOf(c,k,pod.meta.namespace),HOSTNAME:pod.meta.name};
+  const pkg={...res.pkg!,env};
+  let dirty=false;
+  for(const kind of ['readiness','liveness'] as const) {
+    const probe=kind==='readiness'?c.readinessProbe:c.livenessProbe;
+    if (!probe) continue;
+    const checks=pod.checks ??= {};
+    const state=checks[kind] ??= {failures:0,next:0};
+    if (Date.now()<state.next) continue;
+    state.next=t(probe.periodSeconds*1000);
+    const {port,path}=probe.httpGet;
+    const status=res.ok && appListenPort(pkg)===port ? renderApp(pkg,path,env).status : 0;
+    const success=status>=200 && status<400;
+    if (!success || state.failures) dirty=true;
+    state.failures=success?0:state.failures+1;
+    if (!success) podEvent(k,pod,'Warning','Unhealthy',kind+' probe failed on '+port+path+' · '+(status?'HTTP '+status:'connection refused'));
+    if (kind==='readiness') {
+      const ready=success || (pod.ready===true && state.failures<probe.failureThreshold);
+      if (pod.ready!==ready) dirty=true;
+      pod.ready=ready;
+    } else if (state.failures>=probe.failureThreshold) {
+      pod.restarts++;
+      pod.status='ContainerCreating';
+      pod.ready=undefined;
+      pod.checks={};
+      pod.nextTransition=t(2500);
+      podEvent(k,pod,'Normal','Killing','Restarted container after repeated liveness failures.');
+    }
+  }
+  return dirty;
+}
+
+export function updateChecks(cluster:Resource,d:KDeployment,port:number,readiness:string,liveness:string) {
+  const next=structuredClone(d.template);
+  const container=next.containers[0];
+  const build=(path:string)=>path?healthSpec({httpGet:{port,path}}):undefined;
+  container.readinessProbe=build(readiness);
+  container.livenessProbe=build(liveness);
+  d.template=next;
+  refreshKube(cluster);
+  changed();
+}
+
+export function autoscale(cluster:Resource,d:KDeployment,min:number,max:number,cpu:number,demand:number) {
+  const h=kubeOf(cluster).hpas.find(x=>x.meta.namespace===d.meta.namespace && x.target===d.meta.name);
+  return applyObject(cluster,{kind:'HorizontalPodAutoscaler',metadata:{name:h?.meta.name ?? d.meta.name,namespace:d.meta.namespace},
+    spec:{scaleTargetRef:{name:d.meta.name},minReplicas:min,maxReplicas:max,targetCPUUtilizationPercentage:cpu,labDemand:demand}});
+}
+
 /** Hace avanzar el estado del clúster (pods, rollouts, IPs externas). Se llama antes de cada lectura. */
 export function refreshKube(cluster: Resource, s: CloudState = getState()) {
   const k = kubeOf(cluster);
@@ -366,6 +440,17 @@ export function refreshKube(cluster: Resource, s: CloudState = getState()) {
   // 1) reconciliar deployments -> replicasets -> pods
   for (const d of k.deployments) {
     const ns = d.meta.namespace;
+    const h=k.hpas.find(x=>x.target===d.meta.name && x.meta.namespace===ns);
+    if (h && h.demand!==undefined && h.cpu>0 && d.replicas>0) {
+      // Demand is total simulated CPU load in units of one pod's request.
+      const count=Math.min(h.max,Math.max(h.min,Math.ceil(h.demand/h.cpu)));
+      if (count!==d.replicas) {
+        k.events.push({namespace:ns,type:'Normal',reason:'SuccessfulRescale',object:'deployment/'+d.meta.name,
+          message:'Adjusted replicas from '+d.replicas+' to '+count,time:nowIso(),count:1,from:'horizontal-pod-autoscaler'});
+        d.replicas=count;
+        dirty=true;
+      }
+    }
     const hash = templateHash(d.template);
     let rs = k.replicasets.find((r) => r.owner === d.meta.name && r.meta.namespace === ns && r.hash === hash);
     if (!rs) {
@@ -398,7 +483,7 @@ export function refreshKube(cluster: Resource, s: CloudState = getState()) {
       dirty = true;
     }
     // escalar a cero los RS antiguos sólo cuando el nuevo está listo (rolling update)
-    const ready = k.pods.filter((p) => p.meta.namespace === ns && p.owner?.name === rs!.meta.name && p.status === 'Running').length;
+    const ready = k.pods.filter((p) => p.meta.namespace === ns && p.owner?.name === rs!.meta.name && readyPod(p)).length;
     for (const old of k.replicasets.filter((r) => r.owner === d.meta.name && r.meta.namespace === ns && r !== rs)) {
       const oldPods = k.pods.filter((p) => p.meta.namespace === ns && p.owner?.name === old.meta.name && p.status !== 'Terminating');
       if (ready >= d.replicas || d.replicas === 0) {
@@ -422,6 +507,10 @@ export function refreshKube(cluster: Resource, s: CloudState = getState()) {
       continue;
     }
     if (!pod.node) continue;
+    if (pod.status==='Running') {
+      if (checkHealth(k,pod,cluster,s)) dirty=true;
+      continue;
+    }
     if (now < pod.nextTransition) continue;
     const c = pod.containers[0];
     if (!c?.image) {
@@ -473,6 +562,9 @@ export function refreshKube(cluster: Resource, s: CloudState = getState()) {
           pod.nextTransition = t(6000);
         } else {
           pod.status = 'Running';
+          pod.checks={};
+          pod.ready=undefined;
+          checkHealth(k,pod,cluster,s);
         }
         dirty = true;
         break;
@@ -596,6 +688,8 @@ function normContainers(list: any[]): KContainer[] {
     ports: (c.ports ?? []).map((p: any) => ({ name: p.name, containerPort: portNumber(Number(p.containerPort)), protocol: p.protocol ?? 'TCP' })),
     env: (c.env ?? []).map((e: any) => ({ name: String(e.name), value: e.value !== undefined ? String(e.value) : undefined, valueFrom: e.valueFrom })),
     resources: c.resources,
+    readinessProbe:healthSpec(c.readinessProbe),
+    livenessProbe:healthSpec(c.livenessProbe),
   }));
 }
 
@@ -717,11 +811,21 @@ export function applyObject(cluster: Resource, obj: any, defaultNs = 'default', 
     case 'horizontalpodautoscaler': {
       const spec = obj.spec ?? {};
       const target = spec.scaleTargetRef?.name;
-      const cpu = spec.metrics?.[0]?.resource?.target?.averageUtilization ?? spec.targetCPUUtilizationPercentage ?? 80;
-      k.hpas = k.hpas.filter((h) => !(h.meta.name === name && h.meta.namespace === ns));
-      k.hpas.push({ meta: meta(name, ns), target, min: spec.minReplicas ?? 1, max: spec.maxReplicas ?? 5, cpu });
+      const cpu = Number(spec.metrics?.[0]?.resource?.target?.averageUtilization ?? spec.targetCPUUtilizationPercentage ?? 80);
+      const min=Number(spec.minReplicas ?? 1), max=Number(spec.maxReplicas ?? 5);
+      const existing=k.hpas.find(h=>h.meta.name===name && h.meta.namespace===ns);
+      const d=k.deployments.find(x=>x.meta.namespace===ns && x.meta.name===target);
+      const demand=Number(spec.labDemand ?? existing?.demand ?? (d?.replicas ?? 1)*cpu);
+      if (!target || ![min,max,cpu,demand].every(Number.isInteger) || min<1 || max<min || max>100 || cpu<1 || cpu>100 || demand<0 || demand>10000)
+        throw new Error('Use 1–100 replicas, minimum ≤ maximum, CPU target 1–100 and simulated demand 0–10000.');
+      if (k.hpas.some(h=>h!==existing && h.meta.namespace===ns && h.target===target))
+        throw new Error('This deployment already has an autoscaler.');
+      if (existing && existing.target!==target) throw new Error('This autoscaler belongs to a different deployment.');
+      if(existing) Object.assign(existing,{min,max,cpu,demand});
+      else k.hpas.push({meta:meta(name,ns),target,min,max,cpu,demand});
+      refreshKube(cluster);
       changed();
-      return { kind: 'horizontalpodautoscaler.autoscaling', name, action: 'created' };
+      return {kind:'horizontalpodautoscaler.autoscaling',name,action:existing?'configured':'created'};
     }
     case 'ingress': {
       const rules = obj.spec?.rules;
@@ -800,6 +904,7 @@ export function deleteObject(cluster: Resource, kind: string, name: string, ns =
     const d = k.deployments.find((x) => x.meta.name === name && x.meta.namespace === ns);
     if (!d) throw nf('deployments.apps');
     k.deployments = k.deployments.filter((x) => x !== d);
+    k.hpas = k.hpas.filter(x=>x.meta.namespace!==ns || x.target!==name);
     const rsNames = k.replicasets.filter((r) => r.owner === name && r.meta.namespace === ns).map((r) => r.meta.name);
     k.replicasets = k.replicasets.filter((r) => r.meta.namespace !== ns || !rsNames.includes(r.meta.name));
     for (const p of k.pods.filter((p) => p.meta.namespace === ns && p.owner && rsNames.includes(p.owner.name))) {
@@ -884,7 +989,8 @@ export function podLogs(cluster: Resource, pod: KPod, s: CloudState = getState()
   if (!res.ok) return [];
   const pkg = { ...res.pkg!, env: { ...(res.pkg!.env ?? {}), ...envOf(pod.containers[0], k, pod.meta.namespace) } };
   const lines = startupLog(pkg);
-  const hits = s.events.filter((e) => e.kind === 'k8s' && e.resourceId === cluster.id && e.detail === pod.meta.name).slice(-20);
+  const hits = s.events.filter((e) => e.kind === 'k8s' && e.resourceId === cluster.id && e.detail === pod.meta.name &&
+    (!e.podUid || e.podUid === pod.meta.uid) && (!e.namespace || e.namespace === pod.meta.namespace)).slice(-20);
   for (const h of hits) lines.push(`${new Date(h.t).toISOString()} GET ${h.path ?? '/'} ${h.status}`);
   return lines;
 }
@@ -893,7 +999,7 @@ type ServicePort = KService['ports'][number];
 
 export function serviceEndpoints(k: KubeState, svc: KService, port: ServicePort) {
   return k.pods.flatMap((pod) => {
-    if (pod.meta.namespace !== svc.meta.namespace || pod.status !== 'Running' || !labelsMatch(svc.selector, pod.meta.labels)) return [];
+    if (pod.meta.namespace !== svc.meta.namespace || !readyPod(pod) || !labelsMatch(svc.selector, pod.meta.labels)) return [];
     const matches = (p: NonNullable<KContainer['ports']>[number]) =>
       (p.protocol ?? 'TCP') === port.protocol &&
       (typeof port.targetPort === 'string' ? p.name === port.targetPort : p.containerPort === port.targetPort);
@@ -925,7 +1031,8 @@ export function probeService(cluster: Resource, svc: KService, port: number, pat
   const listen = appListenPort(pkg);
   if (listen !== target) return { route, error: `The service targets port ${target}, but the application listens on ${listen}. Check targetPort.` };
   const response = renderApp(pkg, path, env);
-  s.events.push({ t: Date.now(), kind: 'k8s', resourceId: cluster.id, status: response.status, detail: pod.meta.name, path });
+  s.events.push({ t: Date.now(), kind: 'k8s', resourceId: cluster.id, status: response.status, detail: pod.meta.name,
+    namespace: pod.meta.namespace, container: container.name, podUid: pod.meta.uid, path: path.split(/[?#]/)[0] });
   changed();
   return { route, response };
 }
@@ -985,5 +1092,5 @@ export function podAge(createdIso: string): string {
 }
 
 export function podReady(p: KPod): string {
-  return `${p.status === 'Running' ? p.containers.length : 0}/${p.containers.length}`;
+  return `${readyPod(p) ? p.containers.length : 0}/${p.containers.length}`;
 }

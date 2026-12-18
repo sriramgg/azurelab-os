@@ -83,7 +83,7 @@ export function azGroups(): Map<string, string> {
 // ---------------------------------------------------------------- argumentos comunes
 
 export const A = {
-  rg: (required = true): AzArg => ({ name: 'resource_group', opts: ['--resource-group', '-g'], help: 'Resource group name. You can configure one by default with `az configure --defaults group=<nombre>`.', required, configKey: 'group' }),
+  rg: (required = true): AzArg => ({ name: 'resource_group', opts: ['--resource-group', '-g'], help: 'Resource group name. You can configure one by default with `az configure --defaults group=<name>`.', required, configKey: 'group' }),
   name: (help = 'Name of the resource.', required = true, extra: string[] = []): AzArg => ({ name: 'name', opts: ['--name', '-n', ...extra], help, required }),
   location: (required = false): AzArg => ({ name: 'location', opts: ['--location', '-l'], help: 'Location (region). Values: `az account list-locations`. By default, that of the resource group.', required, configKey: 'location' }),
   tags: (): AzArg => ({ name: 'tags', opts: ['--tags'], help: 'Tags separated by spaces: key[=value] [key[=value] ...]. Use "" to delete existing ones.', type: 'kv' }),

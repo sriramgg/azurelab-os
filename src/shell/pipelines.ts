@@ -96,7 +96,7 @@ function parseVariables(v: any, project: DevOpsProject, where: string): Var[] {
         const g = project.variableGroups.find((x) => ciEq(x.name, str(item.group)));
         if (!g) throw new PipelineError(`Variable group ${item.group} could not be found. The variable group does not exist or has not been authorized for use. For authorization details, refer to https://aka.ms/yamlauthz.`);
         for (const [k, x] of Object.entries(g.variables)) out.push({ name: k, value: x.value, isSecret: x.isSecret });
-      } else if ('template' in item) throw new PipelineError(`${where}: el simulador no admite plantillas de variables (template: ${item.template}).`);
+      } else if ('template' in item) throw new PipelineError(`${where}: The simulator does not support variable templates (template: ${item.template}).`);
       else if ('name' in item) out.push({ name: str(item.name), value: str(item.value), isSecret: false });
     }
     return out;
@@ -118,8 +118,8 @@ function mapStr(o: any): Record<string, string> {
 }
 
 function normStep(s: any, i: number, jobName: string): NStep {
-  if (!s || typeof s !== 'object') throw new PipelineError(`Job ${jobName}: el paso ${i + 1} no es válido.`);
-  if ('template' in s) throw new PipelineError(`Job ${jobName}: el simulador no admite plantillas de pasos (template: ${s.template}).`);
+  if (!s || typeof s !== 'object') throw new PipelineError(`Job ${jobName}: Step ${i + 1} is invalid.`);
+  if ('template' in s) throw new PipelineError(`Job ${jobName}: The simulator does not support step templates (template: ${s.template}).`);
   const base = {
     inputs: {} as Record<string, any>,
     env: mapStr(s.env),
@@ -148,8 +148,8 @@ function normStep(s: any, i: number, jobName: string): NStep {
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function normJob(j: any, idx: number, total: number, project: DevOpsProject, defaultPool: NJob['pool']): NJob {
-  if (!j || typeof j !== 'object') throw new PipelineError(`El job ${idx + 1} no es válido.`);
-  if ('template' in j) throw new PipelineError(`El simulador no admite plantillas de jobs (template: ${j.template}).`);
+  if (!j || typeof j !== 'object') throw new PipelineError(`The ${idx + 1} job is invalid.`);
+  if ('template' in j) throw new PipelineError(`The simulator does not support job templates (template: ${j.template}).`);
   const deployment = 'deployment' in j;
   const name = str(deployment ? j.deployment : j.job ?? (total > 1 ? `Job${idx + 1}` : 'Job'));
   if (!NAME_RE.test(name)) throw new PipelineError(`Job ${name} has an invalid name. Valid names may only contain alphanumeric characters and '_' and may not start with a number.`);
@@ -157,16 +157,16 @@ function normJob(j: any, idx: number, total: number, project: DevOpsProject, def
   let environment: string | undefined;
   if (deployment) {
     environment = str(typeof j.environment === 'object' && j.environment ? j.environment.name : j.environment).split('.')[0];
-    if (!environment) throw new PipelineError(`Job ${name}: un deployment job necesita la propiedad environment.`);
+    if (!environment) throw new PipelineError(`Job ${name}: a deployment job needs the property environment.`);
     const strat = j.strategy ?? {};
     const kind = Object.keys(strat)[0];
-    if (!kind) throw new PipelineError(`Job ${name}: falta strategy (por ejemplo strategy: runOnce: deploy: steps: ...).`);
+    if (!kind) throw new PipelineError(`Job ${name}: missing strategy (e.g. strategy: runOnce: deploy: steps: ...).`);
     const sd = strat[kind] ?? {};
     for (const hook of ['preDeploy', 'deploy', 'routeTraffic', 'postRouteTraffic']) rawSteps.push(...(sd[hook]?.steps ?? []));
     for (const s of sd.on?.success?.steps ?? []) rawSteps.push({ condition: 'succeeded()', ...s });
     for (const s of sd.on?.failure?.steps ?? []) rawSteps.push({ condition: 'failed()', ...s });
   } else rawSteps = j.steps ?? [];
-  if (!Array.isArray(rawSteps) || !rawSteps.length) throw new PipelineError(`Job ${name}: el job no tiene pasos (steps).`);
+  if (!Array.isArray(rawSteps) || !rawSteps.length) throw new PipelineError(`Job ${name}: Job has no steps (steps).`);
   const steps = rawSteps.map((s, i) => normStep(s, i, name));
   if (!deployment && !steps.some((s) => s.kind === 'checkout')) steps.unshift({ ...normStep({ checkout: 'self' }, 0, name), implicit: true });
   if (deployment && !steps.some((s) => s.kind === 'download')) steps.unshift({ ...normStep({ download: 'current' }, 0, name), implicit: true });
@@ -184,20 +184,20 @@ function normJob(j: any, idx: number, total: number, project: DevOpsProject, def
 }
 
 function normalize(doc: any, project: DevOpsProject): Plan {
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new PipelineError('El fichero YAML está vacío o no es un objeto.');
-  if (doc.extends) throw new PipelineError('El simulador no admite extends: (plantillas de pipeline).');
-  if (doc.resources?.repositories?.length) throw new PipelineError('El simulador no admite repositorios adicionales en resources.');
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new PipelineError('The YAML file is empty or not an object.');
+  if (doc.extends) throw new PipelineError('This simulator does not support extends templates here.');
+  if (doc.resources?.repositories?.length) throw new PipelineError('The simulator does not support additional repositories in resources.');
   const defaultPool = normPool(doc.pool);
   let stages: any[];
   if (doc.stages) stages = doc.stages;
   else if (doc.jobs) stages = [{ stage: '__default', jobs: doc.jobs }];
   else if (doc.steps) stages = [{ stage: '__default', jobs: [{ job: 'Job', steps: doc.steps }] }];
-  else throw new PipelineError('El pipeline no define stages, jobs ni steps.');
-  if (!Array.isArray(stages) || !stages.length) throw new PipelineError('stages debe ser una lista con al menos una fase.');
+  else throw new PipelineError('Pipeline does not define stages, jobs or steps.');
+  if (!Array.isArray(stages) || !stages.length) throw new PipelineError('stages should be a list with at least one phase.');
   const seen = new Set<string>();
   const out: NStage[] = stages.map((st: any, si: number) => {
-    if (!st || typeof st !== 'object') throw new PipelineError(`La fase ${si + 1} no es válida.`);
-    if ('template' in st) throw new PipelineError(`El simulador no admite plantillas de fases (template: ${st.template}).`);
+    if (!st || typeof st !== 'object') throw new PipelineError(`The ${si + 1} stage is invalid.`);
+    if ('template' in st) throw new PipelineError(`The simulator does not support stage templates (template: ${st.template}).`);
     const name = str(st.stage ?? `Stage${si + 1}`);
     if (name !== '__default' && !NAME_RE.test(name)) throw new PipelineError(`Stage ${name} has an invalid name. Valid names may only contain alphanumeric characters and '_' and may not start with a number.`);
     if (seen.has(name.toLowerCase())) throw new PipelineError(`Stage ${name} is defined more than once.`);
@@ -384,7 +384,7 @@ function evalNode(n: ENode, c: ExprCtx): any {
       const dep = c.dependencies?.[rest[0]?.toLowerCase() ?? ''];
       return rest[1]?.toLowerCase() === 'result' ? dep ?? null : null;
     }
-    throw new PipelineError(`Unrecognized value: '${n.path.join('.')}'. Located within expression. Puedes usar variables['nombre'], parameters.nombre o funciones como eq(), and(), succeeded().`);
+    throw new PipelineError(`Unrecognized value: '${n.path.join('.')}'. Located within expression. You can use variables['name'], parameters.name or functions such as eq(), and(), succeeded().`);
   }
   const a = (i: number) => evalNode(n.args[i], c);
   const st = c.status;
@@ -472,7 +472,7 @@ function evalNode(n: ENode, c: ExprCtx): any {
     case 'succeededorfailed':
       return !st?.canceled;
     default:
-      throw new PipelineError(`Unrecognized function: '${n.name}'. Funciones disponibles en el simulador: and, or, not, eq, ne, gt, lt, contains, startsWith, endsWith, in, notIn, coalesce, format, lower, upper, succeeded, failed, always, canceled, succeededOrFailed.`);
+      throw new PipelineError(`Unrecognized function: '${n.name}'. Functions available in the simulator: and, or, not, eq, ne, gt, lt, containers, startsWith, endsWith, in, notIn, coalence, format, lower, upper, succeeded, failed, always, cancelled, sequencedOrFailed.`);
   }
 }
 
@@ -486,7 +486,7 @@ const DIRECTIVE_RE = /^\$\{\{\s*(if|elseif|else|each)\b\s*([\s\S]*?)\s*\}\}$/;
 /** Colección de un ${{ each x in expr }}: listas tal cual; objetos como pares { key, value }. */
 function eachItems(expr: string, c: ExprCtx): { name: string; items: any[] } {
   const m = /^([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([\s\S]+)$/.exec(expr);
-  if (!m) throw new PipelineError(`Expresión each no válida: '${expr}'. Usa \${{ each elemento in parameters.lista }}.`);
+  if (!m) throw new PipelineError(`Invalid each expression: '${expr}'. Use \${{ each item in parameters.list }}.`);
   const col = evalExpr(m[2], c);
   const items = Array.isArray(col) ? col : col && typeof col === 'object' ? Object.entries(col).map(([key, value]) => ({ key, value })) : [];
   return { name: m[1], items };
@@ -555,7 +555,6 @@ function expandTemplateExpr(v: any, c: ExprCtx): any {
 // ---------------------------------------------------------------- plantillas (template: y extends:)
 
 type TplKind = 'stages' | 'jobs' | 'steps' | 'variables';
-const KIND_ES: Record<TplKind, string> = { stages: 'fases', jobs: 'jobs', steps: 'pasos', variables: 'variables' };
 
 interface TplCtx {
   tree: Record<string, string>;
@@ -571,7 +570,7 @@ interface TplCtx {
 /** Ruta de una plantilla relativa al fichero que la referencia (o absoluta desde la raíz del repositorio). */
 export function resolveTemplatePath(ref: string, from: string): string {
   const [p, repo] = ref.split('@');
-  if (repo && repo.trim() !== 'self') throw new PipelineError(`/${from}: el simulador sólo admite plantillas del propio repositorio (${ref}). Copia la plantilla en este repositorio o usa @self.`);
+  if (repo && repo.trim() !== 'self') throw new PipelineError(`/${from}: The simulator only supports templates from the repository itself (${ref}). Copy the template into this repository or use @self.`);
   const raw = p.trim();
   const parts = raw.startsWith('/') ? [] : from.split('/').slice(0, -1);
   for (const seg of raw.replace(/^\/+/, '').split('/')) {
@@ -626,8 +625,8 @@ function resolveParams(declared: any, provided: Record<string, any> | undefined,
 }
 
 function loadTemplate(ref: any, from: string, tc: TplCtx, depth: number): { path: string; doc: any } {
-  if (depth > 20) throw new PipelineError(`/${from}: las plantillas están anidadas demasiado (máximo 20 niveles). ¿Una plantilla se incluye a sí misma?`);
-  if (++tc.count > 100) throw new PipelineError('Se ha superado el máximo de 100 referencias a plantillas en un pipeline.');
+  if (depth > 20) throw new PipelineError(`/${from}: Template nesting is too deep (maximum 20 levels). Does a template include itself?`);
+  if (++tc.count > 100) throw new PipelineError('The maximum of 100 references to templates in a pipeline has been exceeded.');
   const path = resolveTemplatePath(str(ref), from);
   const text = tc.tree[path];
   if (text === undefined) throw new PipelineError(`/${from}: File /${path} not found in repository ${tc.repo} branch ${tc.branch} version ${tc.version}.`);
@@ -638,7 +637,7 @@ function loadTemplate(ref: any, from: string, tc: TplCtx, depth: number): { path
   } catch (e: any) {
     throw new PipelineError(`/${path}: ${String(e?.message ?? e).split('\n')[0]}`);
   }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new PipelineError(`/${path}: la plantilla está vacía o no es un objeto YAML.`);
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new PipelineError(`/${path}: Template is empty or not a YAML object.`);
   return { path, doc };
 }
 
@@ -650,7 +649,7 @@ function expandTemplateRef(item: any, kind: TplKind, from: string, tc: TplCtx, d
   if (kind === 'variables' && list && typeof list === 'object' && !Array.isArray(list)) list = Object.entries(list).map(([name, value]) => ({ name, value }));
   if (!Array.isArray(list)) {
     const present = (['stages', 'jobs', 'steps', 'variables'] as TplKind[]).filter((k) => expanded[k] !== undefined);
-    throw new PipelineError(`/${path}: se esperaba una plantilla de ${KIND_ES[kind]} (clave "${kind}:")${present.length ? `, pero la plantilla define ${present.map((k) => `"${k}:"`).join(', ')}` : ''}.`);
+    throw new PipelineError(`/${path}: expected a ${kind} template (key "${kind}:")${present.length ? `, but this template defines ${present.map((k) => `"${k}:"`).join(', ')}` : ''}.`);
   }
   return walkList(list, kind, path, tc, depth + 1);
 }
@@ -702,11 +701,11 @@ function resolveTemplates(doc: any, from: string, tc: TplCtx): any {
   let out = { ...doc };
   if (out.extends) {
     const ext = out.extends;
-    if (!ext || typeof ext !== 'object' || !ext.template) throw new PipelineError(`/${from}: extends necesita una propiedad template.`);
+    if (!ext || typeof ext !== 'object' || !ext.template) throw new PipelineError(`/${from}: extends need a template property.`);
     const { path, doc: tdoc } = loadTemplate(ext.template, from, tc, 0);
     const params = resolveParams(tdoc.parameters, ext.parameters, `/${path}`);
     const expanded = expandTemplateExpr({ ...tdoc, parameters: undefined }, { variables: tc.variables, parameters: params });
-    if (!expanded.stages && !expanded.jobs && !expanded.steps) throw new PipelineError(`/${path}: una plantilla para extends debe definir stages, jobs o steps.`);
+    if (!expanded.stages && !expanded.jobs && !expanded.steps) throw new PipelineError(`/${path}: a template for extends must define stages, jobs or steps.`);
     const variables = out.variables || expanded.variables ? [...varList(out.variables), ...varList(expanded.variables)] : undefined;
     out = { ...out, extends: undefined, stages: expanded.stages, jobs: expanded.jobs, steps: expanded.steps, pool: expanded.pool ?? out.pool, variables };
     const inner = resolveTemplates({ ...out, variables: undefined }, path, tc);
@@ -733,7 +732,7 @@ interface CompileOpts {
 
 /** De YAML (ya cargado) a plan ejecutable: parámetros, ${{ }}, plantillas y normalización. */
 function compileDoc(doc: any, o: CompileOpts): { plan: Plan; parameters: Record<string, any>; templates: Record<string, number>; yaml: string } {
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new PipelineError('El fichero YAML está vacío o no es un objeto.');
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new PipelineError('The YAML file is empty or not an object.');
   const params = resolveParams(doc.parameters, o.provided, `/${o.yamlPath}`);
   const pre: VarMap = new Map();
   for (const [k, v] of Object.entries(o.sys)) setVar(pre, { name: k, value: v, isSecret: false });
@@ -1163,13 +1162,13 @@ function getSc(t: TaskCtx, names: string[], type: ServiceConnection['type'], req
   const sc = findSc(t.jc.rc.project, name);
   if (!sc) throw new TaskError(`The pipeline is not valid. Job ${t.jc.nj.name}: Step input ${names[0]} references service connection ${name} which could not be found. The service connection does not exist, has been disabled or has not been authorized for use. For authorization details, refer to https://aka.ms/yamlauthz.`);
   if (!sc.isReady || !canUse(sc, t.jc.rc.pipeline)) throw new TaskError(`Service connection ${name} is disabled or not authorized for this pipeline.`);
-  if (sc.type !== type) throw new TaskError(`La conexión de servicio '${name}' es de tipo ${sc.type}, pero esta entrada necesita una de tipo ${type}.`);
+  if (sc.type !== type) throw new TaskError(`The service connection '${name}' is ${sc.type} type, but this entry requires a ${type} type.`);
   return sc;
 }
 
 function spPrincipal(sc: ServiceConnection): PrincipalRef {
   const sp = sc.servicePrincipalAppId ? findSp(sc.servicePrincipalAppId) : undefined;
-  if (!sp) throw new TaskError(`AADSTS700016: Application with identifier '${sc.servicePrincipalAppId}' was not found in the directory '${getState().tenant.domain}'. This can happen if the application has not been installed by the administrator of the tenant or consented to by any user in the tenant.\n(La entidad de servicio de la conexión '${sc.name}' ya no existe: vuelve a crear la conexión de servicio.)`);
+  if (!sp) throw new TaskError(`AADTS700016: Application with identifier '${sc.servicePrincipalAppId}' was not found in the directory '${getState().tenant.domain}'. This can happen if the application has not been installed by the administrator of the tenant or consented to by any user in the tenant.\n(The service principal of the '${sc.name}' connection no longer exists: it re-creates the service connection.)`);
   return principalRefForSp(sp);
 }
 
@@ -1282,14 +1281,14 @@ const bashTask: TaskImpl = async (t) => {
 };
 
 const powershellTask: TaskImpl = async (t) => {
-  t.log.warning('El simulador no incluye PowerShell en los agentes Linux: el script se ejecuta con bash (los comandos az funcionan igual).');
+  t.log.warning('The simulator does not include PowerShell in Linux agents: the script is executed with bash (the az commands work the same).');
   return cmdLine(t);
 };
 
 const checkout: TaskImpl = async (t) => {
   const { rc } = t.jc;
   const repo = t.step.inputs.repository || 'self';
-  if (repo !== 'self') throw new TaskError(`El simulador sólo admite checkout: self (repositorio '${repo}').`);
+  if (repo !== 'self') throw new TaskError(`The simulator only supports checkout: self (repository '${repo}').`);
   const dir = `${W}/s`;
   t.log.line(`Syncing repository: ${rc.repoName} (Git)`);
   t.log.cmd('git version');
@@ -1347,7 +1346,7 @@ function downloadTo(t: TaskCtx, names: string[], target: (name: string) => strin
   }
   for (const name of names) {
     const files = run.artifacts[name];
-    if (!files) throw new TaskError(`Artifact ${name} was not found for build ${run.id}. ¿Se publicó en una fase anterior con publish / PublishPipelineArtifact?`);
+    if (!files) throw new TaskError(`Artifact ${name} was not found for build ${run.id}. Was it published in an earlier phase with publication / PublishPipelineArtifact?`);
     const dir = target(name);
     t.log.line(`Downloading artifact ${name} from: ${orgUrl()}/_apis/resources/Containers/${run.id}?itemPath=${name}`);
     t.jc.fs.mkdir(dir, true);
@@ -1366,7 +1365,7 @@ function downloadTo(t: TaskCtx, names: string[], target: (name: string) => strin
 const downloadStep: TaskImpl = (t) => {
   const { run } = t.jc.rc;
   const source = t.step.inputs.source || 'current';
-  if (source !== 'current') throw new TaskError(`El simulador sólo admite download: current (artefactos de esta misma ejecución).`);
+  if (source !== 'current') throw new TaskError(`The simulator only supports download: current (artificials of this same execution).`);
   const names = t.step.inputs.artifact ? [str(t.step.inputs.artifact)] : Object.keys(run.artifacts);
   const ws = vget(t, 'Pipeline.Workspace');
   downloadTo(t, names, (n) => (t.step.inputs.path ? resolvePath(t, expandMacros(str(t.step.inputs.path), t.jc.vars)) : `${ws}/${n}`), t.step.inputs.patterns ? lines(t.step.inputs.patterns) : ['**']);
@@ -1375,7 +1374,7 @@ const downloadStep: TaskImpl = (t) => {
 
 const downloadPipelineArtifact: TaskImpl = (t) => {
   const { run } = t.jc.rc;
-  if ((inp(t, ['buildType', 'source'], 'current') ?? 'current') !== 'current') throw new TaskError('El simulador sólo admite artefactos de la ejecución actual (buildType: current).');
+  if ((inp(t, ['buildType', 'source'], 'current') ?? 'current') !== 'current') throw new TaskError('The simulator only supports artifacts from the current execution (buildType: current).');
   const name = inp(t, ['artifact', 'artifactName']);
   const target = resolvePath(t, inp(t, ['targetPath', 'path', 'downloadPath'], vget(t, 'Pipeline.Workspace'))!);
   const patterns = lines(inp(t, ['patterns', 'itemPattern'], '**'));
@@ -1397,7 +1396,7 @@ const archiveFiles: TaskImpl = (t) => {
   const root = resolvePath(t, inp(t, 'rootFolderOrFile', vget(t, 'Build.BinariesDirectory'))!);
   const includeRoot = bool(inp(t, 'includeRootFolder'), true);
   const type = (inp(t, 'archiveType', 'zip') ?? 'zip').toLowerCase();
-  if (type !== 'zip') throw new TaskError(`El simulador sólo admite archiveType: zip (recibido: ${type}).`);
+  if (type !== 'zip') throw new TaskError(`The simulator only supports archiveType: zip (received: ${type}).`);
   const archive = resolvePath(t, inp(t, 'archiveFile', `${vget(t, 'Build.ArtifactStagingDirectory')}/${vget(t, 'Build.BuildId')}.zip`)!);
   if (!fs.exists(root)) throw new TaskError(`Not found rootFolderOrFile: ${root}`);
   const base = root.split('/').pop()!;
@@ -1414,7 +1413,7 @@ const archiveFiles: TaskImpl = (t) => {
   t.log.cmd(`/usr/bin/zip -r ${archive} ${includeRoot ? base : '.'}`);
   const names = Object.keys(files);
   for (const n of names.slice(0, 40)) t.log.line(`  adding: ${n} (deflated ${20 + (n.length * 7) % 60}%)`);
-  if (names.length > 40) t.log.line(`  ... y ${names.length - 40} ficheros más`);
+  if (names.length > 40) t.log.line(`... and ${names.length - 40} files more`);
   fs.writeFile(archive, makeZip(files));
   t.log.line(`Archive file: ${archive} (${names.length} ficheros)`);
   return 0;
@@ -1430,7 +1429,7 @@ const extractFiles: TaskImpl = (t) => {
   if (!found.length) throw new TaskError(`No matching files were found with search pattern: ${patterns.join(', ')}`);
   for (const f of found) {
     const z = readZip(fs.readFile(f));
-    if (!z) throw new TaskError(`${f} no es un archivo zip válido.`);
+    if (!z) throw new TaskError(`${f} is not a valid zip file.`);
     t.log.cmd(`/usr/bin/unzip -o ${f} -d ${dest}`);
     fs.writeTree(dest, z);
     for (const n of Object.keys(z).slice(0, 30)) t.log.line(`  inflating: ${dest}/${n}`);
@@ -1504,7 +1503,7 @@ const npmTask: TaskImpl = async (t) => {
 const azureCli: TaskImpl = async (t) => {
   const sc = getSc(t, ['azureSubscription', 'connectedServiceNameARM'], 'azurerm')!;
   const type = (inp(t, 'scriptType', 'bash') ?? 'bash').toLowerCase();
-  if (type !== 'bash') t.log.warning(`scriptType '${type}': el simulador ejecuta el script con bash.`);
+  if (type !== 'bash') t.log.warning(`scriptType '${type}': The simulator executes the script with bash.`);
   const loc = (inp(t, 'scriptLocation', inp(t, 'inlineScript') !== undefined ? 'inlineScript' : 'scriptPath') ?? '').toLowerCase();
   scriptWorkdir(t);
   return withAzLogin(t, sc, async () => {
@@ -1542,7 +1541,7 @@ const azureCli: TaskImpl = async (t) => {
 function findSite(t: TaskCtx, sc: ServiceConnection, principal: PrincipalRef, appName: string, rg?: string): Resource {
   const site = getState().resources.find((r) => ciEq(r.type, 'Microsoft.Web/sites') && ciEq(r.name, appName) && r.subscriptionId === sc.subscriptionId && (!rg || ciEq(r.resourceGroup, rg)));
   if (!site || !canRead(principal, site.id)) {
-    throw new TaskError(`Error: Resource '${appName}' doesn't exist. Resource should exist before deployment.${site ? `\n(La App Service existe, pero la identidad de la conexión '${sc.name}' no tiene permisos sobre ella: revisa el ámbito/rol de la conexión de servicio.)` : ''}`);
+    throw new TaskError(`Error: Resource '${appName}' doesn't exist. Resource should exist before deployment.${site ? `\n(The app exists, but the identity for connection '${sc.name}' lacks access. Check the service connection scope and role.)` : ''}`);
   }
   void t;
   return site;
@@ -1600,7 +1599,7 @@ const webAppDeploy =
       t.log.line('Updated App Service Application settings.');
     }
     if (!files['web.config'] && Object.keys(files).some((f) => f.includes('/')) && !Object.keys(files).some((f) => !f.includes('/'))) {
-      t.log.warning('Todos los ficheros del paquete están dentro de una carpeta: la app puede no arrancar. ¿Usaste includeRootFolder: true en ArchiveFiles?');
+      t.log.warning('All package files are inside a folder: the app may not boot. Did you use includeRootFolder: true in ArchiveFiles?');
     }
     t.log.line('Package deployment using ZIP Deploy initiated.');
     const r = await deployContent(target.id, files, { principal, deployer: 'VSTS', message: `Azure Pipelines: ${t.jc.rc.run.pipelineName} #${t.jc.rc.run.buildNumber}` });
@@ -1628,7 +1627,7 @@ const appServiceManage: TaskImpl = async (t) => {
     return 0;
   }
   const map: Record<string, 'Running' | 'Stopped' | 'Restart'> = { 'start azure app service': 'Running', 'stop azure app service': 'Stopped', 'restart azure app service': 'Restart' };
-  if (!map[action]) throw new TaskError(`Acción no soportada por el simulador: ${action}`);
+  if (!map[action]) throw new TaskError(`Action not supported by simulator: ${action}`);
   await setSiteState(site.id, map[action], principal);
   t.log.line(`App Service '${site.name}': ${action} completado.`);
   return 0;
@@ -1645,7 +1644,7 @@ const appServiceSettings: TaskImpl = (t) => {
     try {
       arr = JSON.parse(raw);
     } catch {
-      throw new TaskError('appSettings debe ser un array JSON: [{"name":"CLAVE","value":"valor","slotSetting":false}]');
+      throw new TaskError('appSettings must be a JSON array: [{name]:"KEY", "value":"value", "slotSetting": false}]');
     }
     const normal: Record<string, string> = {};
     const sticky: Record<string, string> = {};
@@ -1659,7 +1658,7 @@ const appServiceSettings: TaskImpl = (t) => {
 const armDeploy: TaskImpl = async (t) => {
   const sc = getSc(t, ['azureResourceManagerConnection', 'ConnectedServiceName', 'azureSubscription'], 'azurerm')!;
   const scope = inp(t, 'deploymentScope', 'Resource Group')!;
-  if (!/resource group/i.test(scope)) throw new TaskError(`El simulador sólo admite deploymentScope: 'Resource Group' (recibido: ${scope}).`);
+  if (!/resource group/i.test(scope)) throw new TaskError(`The simulator only supports deploymentScope: 'Resource Group' (received: ${scope}).`);
   const action = inp(t, 'action', 'Create Or Update Resource Group')!;
   const rg = req(t, 'resourceGroupName');
   return withAzLogin(t, sc, async () => {
@@ -1728,7 +1727,7 @@ const keyVaultTask: TaskImpl = (t) => {
   try {
     names = filter.trim() === '*' ? listSecrets(vault, principal).map((x: any) => String(x.name ?? x.id.split('/').pop())) : filter.split(',').map((x) => x.trim()).filter(Boolean);
   } catch (e: any) {
-    throw new TaskError(`Get secrets failed. Error: ${e?.message ?? e}. Ensure the service principal has 'Get' and 'List' permissions on the Key Vault '${vault}' (rol "Key Vault Secrets User" o directiva de acceso).`);
+    throw new TaskError(`Get secrets failed. Error: ${e?.message ?? e}. Ensure the main service has 'Get' and 'List' permissions on the Key Vault '${vault}' (rol "Key Vault Secrets User" or access directive).`);
   }
   t.log.line(`Number of secrets found in ${vault}: ${names.length}`);
   for (const n of names) {
@@ -1795,7 +1794,7 @@ const dockerTask: TaskImpl = async (t) => {
   if (command === 'push' || command === 'buildandpush') {
     if (!reg || !server) throw new TaskError('Docker registry service connection not specified (containerRegistry).');
     const b = t.jc.built.get(full);
-    if (!b) throw new TaskError(`An image does not exist locally with the tag: ${full}. Construye la imagen antes (command: build) en este mismo job.`);
+    if (!b) throw new TaskError(`An image does not exist locally with the tag: ${full}. Build the image before (command: build) in this same job.`);
     for (const tag of tags) {
       t.log.cmd(`/usr/bin/docker push ${full}:${tag}`);
       t.log.line(`The push refers to repository [${full}]`);
@@ -1826,13 +1825,13 @@ function clusterFor(t: TaskCtx, legacyLabels: boolean): Resource {
       throw new TaskError(`AuthorizationFailed: The client '${principal.name}' does not have authorization to perform action 'Microsoft.ContainerService/managedClusters/listClusterUserCredential/action' over scope '${cluster.id}'.`);
     }
   } else if (ct === 'none') {
-    throw new TaskError('connectionType: None no está soportado en el simulador; usa una conexión de servicio de Kubernetes o de Azure Resource Manager.');
+    throw new TaskError('connectionType: None is not supported in the simulator; it uses a Kubernetes or Azure Resource Manager service connection.');
   } else {
     const sc = getSc(t, SC_INPUTS.kubernetes, 'kubernetes')!;
     cluster = sc.clusterId ? findResource(sc.clusterId) : undefined;
-    if (!cluster) throw new TaskError(`Unable to connect to the server: dial tcp: lookup ${sc.name}: no such host (el clúster de la conexión de servicio ya no existe).`);
+    if (!cluster) throw new TaskError(`Unable to connect to the server: dial tcp: lookup ${sc.name}: no such host (the service connection cluster no longer exists).`);
   }
-  if (!clusterRunning(cluster)) throw new TaskError(`Unable to connect to the server: dial tcp ${cluster.properties.fqdn}:443: i/o timeout (¿el clúster está detenido?).`);
+  if (!clusterRunning(cluster)) throw new TaskError(`Unable to connect to the server: dial tcp ${cluster.properties.fqdn}:443: i/o timeout (is the cluster stopped?).`);
   return cluster;
 }
 
@@ -1870,7 +1869,7 @@ const k8sManifest: TaskImpl = async (t) => {
     for (const m of manifests) if ((await kube(t, cluster, ['delete', '-f', m, '--ignore-not-found'], ns)) !== 0) return 1;
     return 0;
   }
-  if (action !== 'deploy') throw new TaskError(`El simulador sólo admite action: deploy o delete (recibido: ${action}).`);
+  if (action !== 'deploy') throw new TaskError(`The simulator only supports action: deploy or delete (received: ${action}).`);
   const containers = lines(inp(t, 'containers', ''));
   const dir = `${TEMP}/Manifests_${Date.now()}`;
   fs.mkdir(dir, true);
@@ -1889,7 +1888,7 @@ const k8sManifest: TaskImpl = async (t) => {
   for (const d of deployments) {
     const code = await kube(t, cluster, ['rollout', 'status', `Deployment/${d}`, '--timeout', `${Math.max(30, Math.round(60 * Math.max(speedFactor(), 0.5)))}s`], ns);
     if (code !== 0) {
-      t.log.error(`Rollout status check failed for Deployment/${d}. Revisa los pods con kubectl get pods y kubectl describe pod (¿ImagePullBackOff? ¿el clúster tiene permiso AcrPull sobre el registro?).`);
+      t.log.error(`Rollout status check failed for Deployment/${d}. Check the pods with kubectl get pods and kubectl describes pod (ImagePullBackOff? Does the cluster have AcrPull permission to register?).`);
       return 1;
     }
   }
@@ -1915,7 +1914,7 @@ const TF_BIN = '/opt/hostedtoolcache/terraform/1.9.8/x64/terraform';
 
 const terraformTask: TaskImpl = async (t) => {
   const provider = (inp(t, 'provider', 'azurerm') ?? 'azurerm').toLowerCase();
-  if (provider !== 'azurerm') throw new TaskError(`El simulador sólo admite provider: azurerm (recibido: ${provider}).`);
+  if (provider !== 'azurerm') throw new TaskError(`The simulator only supports provider: azulerm (received: ${provider}).`);
   const command = (inp(t, 'command', 'init') ?? 'init').toLowerCase();
   const wd = resolvePath(t, inp(t, 'workingDirectory', vget(t, 'System.DefaultWorkingDirectory'))!);
   if (!t.jc.fs.isDir(wd)) throw new TaskError(`Not found workingDirectory: ${wd}`);
@@ -1999,9 +1998,9 @@ const TASKS: Record<string, TaskImpl> = {
   terraformtaskv3: terraformTask,
   terraformtask: terraformTask,
   terraformcli: terraformTask,
-  publishtestresults: noopTask('Publishing test results... (el simulador registra los resultados de las pruebas del paso anterior)'),
+  publishtestresults: noopTask('Publishing test results... (the simulator records the results of the previous step tests)'),
   publishcodecoverageresults: noopTask('Publishing code coverage results... (simulado)'),
-  cache: noopTask('Cache miss. (la caché del simulador está siempre vacía: el paso continúa)'),
+  cache: noopTask('Cache miss. (The simulator cache is always empty: the step continues)'),
 };
 
 const UNSUPPORTED = ['dotnetcorecli', 'maven', 'gradle', 'vsbuild', 'vstest', 'nuget', 'nugetcommand', 'azurepowershell', 'sqlazuredacpacdeployment', 'helmdeploy', 'helminstaller', 'azurefileCopy', 'gulp', 'grunt', 'xcode'];
@@ -2031,7 +2030,7 @@ function validatePlan(rc: RunCtx) {
             const k = Object.keys(s.inputs).find((x) => x.toLowerCase() === n.toLowerCase());
             if (!k || !s.inputs[k]) continue;
             const val = expandMacros(str(s.inputs[k]), m);
-            if (/\$\(/.test(val)) throw new PipelineError(`Job ${j.name}: Step ${s.displayName} input ${k} references service connection ${val} which could not be found. The service connection does not exist, has been disabled or has not been authorized for use. (Las variables de una conexión de servicio deben definirse en el YAML para resolverse al compilar el pipeline.)`);
+            if (/\$\(/.test(val)) throw new PipelineError(`Job ${j.name}: Step ${s.displayName} input ${k} references service connection ${val} which could not be found. The service connection does not exist, has been disabled or has not been authorized for use. (The variables of a service connection should be defined in the YAML to be resolved when compiling the pipeline.)`);
             const sc = findSc(rc.project, val);
             if (!sc) throw new PipelineError(`There was a resource authorization issue: "The pipeline is not valid. Job ${j.name}: Step ${s.displayName} input ${k} references service connection ${val} which could not be found. The service connection does not exist, has been disabled or has not been authorized for use. For authorization details, refer to https://aka.ms/yamlauthz."`);
             if (!sc.isReady || !canUse(sc, rc.pipeline)) throw new PipelineError(`Service connection ${val} is disabled or not authorized for this pipeline. Check Project settings → Pipeline permissions.`);
@@ -2146,7 +2145,7 @@ async function runJob(rc: RunCtx, rs: RunStage, ns: NStage, rj: RunJob, nj: NJob
   init.finishedAt = nowIso();
   changed();
   if (image.startsWith('windows') || image.startsWith('macos')) {
-    il.line(`##[warning]El simulador ejecuta todos los agentes como Linux (bash). La imagen ${image} se trata como ubuntu-24.04.`);
+    il.line(`##[warning]The simulator executes all agents like Linux (bash). The image ${image} is treated as ubuntu-24.04.`);
   }
 
   for (let i = 0; i < nj.steps.length; i++) {
@@ -2189,7 +2188,7 @@ async function runJob(rc: RunCtx, rs: RunStage, ns: NStage, rj: RunJob, nj: NJob
     await pause(300, rc);
     try {
       const impl = taskImpl(ns_);
-      if (!impl) throw new TaskError(`La tarea ${ns_.task}@${ns_.version} existe en Azure DevOps, pero el simulador no la implementa. Usa un paso script o AzureCLI@2 para conseguir lo mismo.`);
+      if (!impl) throw new TaskError(`The ${ns_.task}@${ns_.version} task exists in Azure DevOps, but the simulator does not implement it. Use a script or AzureCLI@2 step to get the same.`);
       code = await impl(t);
     } catch (e: any) {
       log.flush();

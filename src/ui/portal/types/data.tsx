@@ -31,7 +31,7 @@ function NewSecret({ r }: { r: Resource }) {
         <Field label="Value of secrecy" required>
           <TextInput value={value} onChange={setValue} type="password" />
         </Field>
-        <CliBox cmd={cliText(args.map((a) => (a === value && value ? '<valor>' : a)))} />
+        <CliBox cmd={cliText(args.map((a) => (a === value && value ? '<value>' : a)))} />
       </div>
       <div className="pane-foot">
         <button className="btn primary" disabled={busy || !name || !value} onClick={() => run(async () => (await portalAction('Create Secret', args, { subscription: r.subscriptionId, success: `Secret ${name} created` })) && closePane())}>

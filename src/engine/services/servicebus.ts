@@ -39,7 +39,7 @@ export function createQueue(ns: Resource, name: string, opts: { maxDeliveryCount
 
 export function createTopic(ns: Resource, name: string, principal: PrincipalRef | null) {
   if (!SB_SKUS[ns.sku?.name ?? 'Standard']?.topics) {
-    throw new ArmError('BadRequest', `SubCode=40000. Topics are not supported in the Basic tier. Namespace: ${ns.name}.`, 400, 'Los temas (publicación/suscripción) requieren el nivel Estándar o Premium: az servicebus namespace update --sku Standard');
+    throw new ArmError('BadRequest', `SubCode=40000. Topics are not supported in the Basic tier. Namespace: ${ns.name}.`, 400, 'Topics (publication/subscription) require Standard or Premium level: az servicebus namespace update --sku Standard');
   }
   if (!NAME_RE.test(name)) throw new ArmError('BadRequest', `The entity name '${name}' is invalid.`);
   patchResource(
@@ -98,7 +98,7 @@ function parseFilter(sql: string): Cond[][] {
   return text.split(/\s+or\s+/i).map((part) =>
     part.split(/\s+and\s+/i).map((c) => {
       const m = /^\s*([\w.]+)\s*(=|<>|!=|not\s+in|in|like)\s*(.+?)\s*$/i.exec(c);
-      if (!m) throw new ArmError('BadRequest', `The filter expression '${c}' is not valid. Ejemplos válidos: prioridad = 'alta', region IN ('es','pt'), sys.Label = 'pedido'.`, 400);
+      if (!m) throw new ArmError('BadRequest', `The filter expression '${c}' is not valid. Valid examples: priority = 'high', region IN ('es', 'pt'), sys.Label = 'order'.`, 400);
       const op = m[2].toLowerCase().replace(/\s+/g, ' ').replace('!=', '<>') as any;
       const raw = m[3].replace(/^\(|\)$/g, '');
       const values = raw.split(',').map((v) => v.trim().replace(/^'|'$/g, ''));

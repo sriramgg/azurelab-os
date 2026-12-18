@@ -1,4 +1,5 @@
 // az acr / container / aks.
+import { runKubectlAgainst } from '../../commands/kubectl';
 import { register, group, A, cliError, type Args, type AzCtx } from '../framework';
 import { getState, changed } from '../../../engine/store';
 import { ArmError } from '../../../engine/errors';
@@ -39,7 +40,7 @@ function regArg(ctx: AzCtx, nameOrServer: string) {
 register({
   path: 'acr create',
   summary: 'Create a container register.',
-  args: [A.rg(), A.name('Nombre del registro (5-50 caracteres alfanuméricos, único en Azure).'), A.sku('SKU.', ['Basic', 'Standard', 'Premium']), A.location(), { name: 'admin_enabled', opts: ['--admin-enabled'], help: 'Enables the administrator user.', type: 'bool' }, A.tags()],
+  args: [A.rg(), A.name('Registry name (5–50 alphanumeric characters, globally unique).'), A.sku('SKU.', ['Basic', 'Standard', 'Premium']), A.location(), { name: 'admin_enabled', opts: ['--admin-enabled'], help: 'Enables the administrator user.', type: 'bool' }, A.tags()],
   examples: [{ title: 'Basic registration.', cmd: 'az acr create -g rg-lab -n acrlabana --sku Basic' }],
   table: acrTable,
   longRunning: true,
@@ -61,7 +62,7 @@ register({
 register({
   path: 'acr show',
   summary: 'Shows a record.',
-  args: [A.name('Nombre del registro.', false), A.rg(false), A.ids()],
+  args: [A.name('Name of the registry.', false), A.rg(false), A.ids()],
   table: acrTable,
   run(a, ctx) {
     if (!a.resource_group && a.name && !a.ids?.length) return flat(regArg(ctx, a.name));
@@ -72,7 +73,7 @@ register({
 register({
   path: 'acr update',
   summary: 'Updates a registry (user administrator, SKU, anonymous extraction).',
-  args: [A.name('Nombre del registro.'), A.rg(false), { name: 'admin_enabled', opts: ['--admin-enabled'], help: 'Admin user.', type: 'bool' }, { name: 'sku', opts: ['--sku'], help: 'SKU.', choices: ['Basic', 'Standard', 'Premium'] }, { name: 'anonymous_pull_enabled', opts: ['--anonymous-pull-enabled'], help: 'Anonymous extraction (requires Standard/Premium).', type: 'bool' }, A.tags()],
+  args: [A.name('Name of the registry.'), A.rg(false), { name: 'admin_enabled', opts: ['--admin-enabled'], help: 'Admin user.', type: 'bool' }, { name: 'sku', opts: ['--sku'], help: 'SKU.', choices: ['Basic', 'Standard', 'Premium'] }, { name: 'anonymous_pull_enabled', opts: ['--anonymous-pull-enabled'], help: 'Anonymous extraction (requires Standard/Premium).', type: 'bool' }, A.tags()],
   async run(a, ctx) {
     const r = regArg(ctx, a.name);
     if (a.anonymous_pull_enabled && (a.sku ?? r.sku?.name) === 'Basic') throw new ArmError('BadRequest', 'Anonymous pull is not supported for Basic SKU registries.', 400);
@@ -83,7 +84,7 @@ register({
 register({
   path: 'acr delete',
   summary: 'Removes a record and all your images.',
-  args: [A.name('Nombre del registro.'), A.rg(false), A.yes()],
+  args: [A.name('Name of the registry.'), A.rg(false), A.yes()],
   confirm: 'Are you sure you want to delete the registry?',
   async run(a, ctx) {
     await deleteResource(regArg(ctx, a.name).id, op(ctx));
@@ -94,14 +95,14 @@ register({
 register({
   path: 'acr login',
   summary: 'Log in to the register with your Azure identity (for docker push/pull).',
-  args: [A.name('Nombre del registro.'), { name: 'expose_token', opts: ['--expose-token', '-t'], help: 'Returns a token instead of setting Docker.', type: 'bool' }, { name: 'username', opts: ['--username', '-u'], help: 'User (administrator).' }, { name: 'password', opts: ['--password', '-p'], help: 'Password.' }],
+  args: [A.name('Name of the registry.'), { name: 'expose_token', opts: ['--expose-token', '-t'], help: 'Returns a token instead of setting Docker.', type: 'bool' }, { name: 'username', opts: ['--username', '-u'], help: 'User (administrator).' }, { name: 'password', opts: ['--password', '-p'], help: 'Password.' }],
   run(a, ctx) {
     const r = regArg(ctx, a.name);
     if (a.username) {
       const ok = r.properties.adminUserEnabled && ciEq(a.username, r.name) && (r.data?.passwords ?? []).some((p: any) => p.value === a.password);
       if (!ok) throw new ArmError('CliError', `Error response from daemon: Get "https://${r.properties.loginServer}/v2/": unauthorized: authentication required, visit https://aka.ms/acr/authorization for more information.`, 1);
     } else if (!hasPermission(ctx.principal, 'Microsoft.ContainerRegistry/registries/pull/read', r.id) && !hasPermission(ctx.principal, `${T_ACR}/read`, r.id)) {
-      throw new ArmError('CliError', `The resource with name '${a.name}' and type '${T_ACR}' could not be found in subscription. (o no tienes permisos sobre el registro)`, 1);
+      throw new ArmError('CliError', `The resource with name '${a.name}' and type '${T_ACR}' could not be found in subscription. (or you have no permissions about registration)`, 1);
     }
     if (a.expose_token) return { accessToken: `eyJhbGciOiJSUzI1NiIs.${btoa(ctx.principal.objectId).slice(0, 30)}.${guid().slice(0, 20)}`, loginServer: r.properties.loginServer };
     const logins = new Set(ctx.sess.az.acrLogins.map((x) => x.toLowerCase()));
@@ -118,7 +119,7 @@ register({
   path: 'acr build',
   summary: 'Compile a cloud image with ACR Tasks and upload it to the registry (no local Docker required).',
   positional: 'source',
-  args: [{ name: 'registry', opts: ['--registry', '-r'], help: 'Registration.', required: true }, { name: 'image', opts: ['--image', '-t'], help: 'Name and label, e.g. app-node:v1.', type: 'list', append: true }, { name: 'file', opts: ['--file', '-f'], help: 'Dockerfile path (context related).' }, { name: 'build_arg', opts: ['--build-arg'], help: 'CLAVE=VALOR compilation arguments.', type: 'list', append: true }, { name: 'no_push', opts: ['--no-push'], help: 'It doesn\'t upload the image.', type: 'bool' }, { name: 'source', opts: ['--source-location'], help: 'Compilation context (directory).', type: 'list' }, A.rg(false), { name: 'no_logs', opts: ['--no-logs'], help: 'It doesn\'t show the records.', type: 'bool' }],
+  args: [{ name: 'registry', opts: ['--registry', '-r'], help: 'Registration.', required: true }, { name: 'image', opts: ['--image', '-t'], help: 'Name and label, e.g. app-node:v1.', type: 'list', append: true }, { name: 'file', opts: ['--file', '-f'], help: 'Dockerfile path (context related).' }, { name: 'build_arg', opts: ['--build-arg'], help: 'Build arguments in KEY=VALUE format.', type: 'list', append: true }, { name: 'no_push', opts: ['--no-push'], help: 'It doesn\'t upload the image.', type: 'bool' }, { name: 'source', opts: ['--source-location'], help: 'Compilation context (directory).', type: 'list' }, A.rg(false), { name: 'no_logs', opts: ['--no-logs'], help: 'It doesn\'t show the records.', type: 'bool' }],
   examples: [{ title: 'Compile and upload from the current directory.', cmd: 'cd ~/samples/app-node && az acr build -r acrlabana -t app-node:v1 .' }],
   async run(a, ctx) {
     const reg = regArg(ctx, a.registry);
@@ -182,7 +183,7 @@ register({
 register({
   path: 'acr import',
   summary: 'Imports a public image or other image to the registry.',
-  args: [A.name('Registro de destino.'), { name: 'source', opts: ['--source'], help: 'Source image, for example docker.io/library/nginx:latest.', required: true }, { name: 'image', opts: ['--image', '-t'], help: 'Destination name, e.g. nginx:v1.', type: 'list' }, A.rg(false)],
+  args: [A.name('Target registry.'), { name: 'source', opts: ['--source'], help: 'Source image, for example docker.io/library/nginx:latest.', required: true }, { name: 'image', opts: ['--image', '-t'], help: 'Destination name, e.g. nginx:v1.', type: 'list' }, A.rg(false)],
   longRunning: true,
   async run(a, ctx) {
     const reg = regArg(ctx, a.name);
@@ -196,14 +197,14 @@ register({
 register({
   path: 'acr repository list',
   summary: 'Lists the registry repositories.',
-  args: [A.name('Nombre del registro.')],
+  args: [A.name('Name of the registry.')],
   run: (a, ctx) => listRepositories(regArg(ctx, a.name), ctx.principal),
 });
 
 register({
   path: 'acr repository show-tags',
   summary: 'Lists tags from a repository.',
-  args: [A.name('Nombre del registro.'), { name: 'repository', opts: ['--repository'], help: 'Repositorio.', required: true }, { name: 'detail', opts: ['--detail'], help: 'Show details.', type: 'bool' }, { name: 'orderby', opts: ['--orderby'], help: 'Orden.', choices: ['time_asc', 'time_desc'] }],
+  args: [A.name('Name of the registry.'), { name: 'repository', opts: ['--repository'], help: 'Repositorio.', required: true }, { name: 'detail', opts: ['--detail'], help: 'Show details.', type: 'bool' }, { name: 'orderby', opts: ['--orderby'], help: 'Orden.', choices: ['time_asc', 'time_desc'] }],
   table: (r: any[]) => r.map((t) => (typeof t === 'string' ? { Result: t } : { Name: t.name, LastUpdateTime: t.lastUpdateTime })),
   run(a, ctx) {
     const tags = listTags(regArg(ctx, a.name), a.repository, ctx.principal);
@@ -215,7 +216,7 @@ register({
 register({
   path: 'acr repository show',
   summary: 'Displays a repository or image.',
-  args: [A.name('Nombre del registro.'), { name: 'repository', opts: ['--repository'], help: 'Repositorio.' }, { name: 'image', opts: ['--image', '-t'], help: 'Image repo:label.' }],
+  args: [A.name('Name of the registry.'), { name: 'repository', opts: ['--repository'], help: 'Repositorio.' }, { name: 'image', opts: ['--image', '-t'], help: 'Image repo:label.' }],
   run(a, ctx) {
     const reg = regArg(ctx, a.name);
     const repo = a.repository ?? String(a.image ?? '').split(':')[0];
@@ -228,7 +229,7 @@ register({
 register({
   path: 'acr repository delete',
   summary: 'Removes a repository or image.',
-  args: [A.name('Nombre del registro.'), { name: 'repository', opts: ['--repository'], help: 'Complete repository.' }, { name: 'image', opts: ['--image', '-t'], help: 'Image repo:label.' }, A.yes()],
+  args: [A.name('Name of the registry.'), { name: 'repository', opts: ['--repository'], help: 'Complete repository.' }, { name: 'image', opts: ['--image', '-t'], help: 'Image repo:label.' }, A.yes()],
   confirm: 'This operation will delete the manifest and all the images it references. Are you sure you want to continue?',
   run(a, ctx) {
     const reg = regArg(ctx, a.name);
@@ -244,11 +245,11 @@ register({
 register({
   path: 'acr credential show',
   summary: 'Displays the administrator user credentials.',
-  args: [A.name('Nombre del registro.'), A.rg(false)],
+  args: [A.name('Name of the registry.'), A.rg(false)],
   run(a, ctx) {
     const reg = regArg(ctx, a.name);
     authorize(ctx.principal, 'Microsoft.ContainerRegistry/registries/listCredentials/action', reg.id);
-    if (!reg.properties.adminUserEnabled) throw new ArmError('CliError', `Run 'az acr update -n ${reg.name} --admin-enabled true' to enable admin first.`, 1, 'El usuario administrador está deshabilitado (recomendado). Usa identidades administradas o entidades de servicio con AcrPull/AcrPush.');
+    if (!reg.properties.adminUserEnabled) throw new ArmError('CliError', `Run 'az acr update -n ${reg.name} --admin-enabled true' to enable admin first.`, 1, 'Admin user is disabled (recommended). Use managed identities or service entities with AcrPull/AcrPush.');
     return { passwords: reg.data!.passwords, username: reg.name };
   },
 });
@@ -256,7 +257,7 @@ register({
 register({
   path: 'acr credential renew',
   summary: 'Regenerates an administrator password.',
-  args: [A.name('Nombre del registro.'), { name: 'password_name', opts: ['--password-name'], help: 'Password.', choices: ['password', 'password2'], required: true }],
+  args: [A.name('Name of the registry.'), { name: 'password_name', opts: ['--password-name'], help: 'Password.', choices: ['password', 'password2'], required: true }],
   run(a, ctx) {
     const reg = regArg(ctx, a.name);
     authorize(ctx.principal, 'Microsoft.ContainerRegistry/registries/regenerateCredential/action', reg.id);
@@ -276,7 +277,7 @@ register({
   summary: 'Create a group of containers (Azure Container Installes).',
   args: [
     A.rg(),
-    A.name('Nombre del grupo de contenedores (minúsculas, números y guiones).'),
+    A.name('Container group name (lowercase letters, numbers and dashes).'),
     { name: 'image', opts: ['--image'], help: 'Image, for example mcr.microsoft.com/azuredocs/aci-helloworld or myacr.azurecr.io/app:v1.', required: true },
     A.location(),
     { name: 'cpu', opts: ['--cpu'], help: 'vCPU.', type: 'float', default: 1 },
@@ -285,7 +286,7 @@ register({
     { name: 'ip_address', opts: ['--ip-address'], help: 'Type of IP.', choices: ['Public', 'Private'] },
     { name: 'dns_name_label', opts: ['--dns-name-label'], help: 'Etiqueta DNS: <etiqueta>.<region>.azurecontainer.io' },
     { name: 'os_type', opts: ['--os-type'], help: 'SO.', choices: ['Linux', 'Windows'], default: 'Linux' },
-    { name: 'environment_variables', opts: ['--environment-variables', '-e'], help: 'Variables CLAVE=VALOR.', type: 'kv' },
+    { name: 'environment_variables', opts: ['--environment-variables', '-e'], help: 'Environment variables in KEY=VALUE format.', type: 'kv' },
     { name: 'secure_environment_variables', opts: ['--secure-environment-variables'], help: 'Safe variables.', type: 'kv' },
     { name: 'registry_login_server', opts: ['--registry-login-server'], help: 'Private registry server.' },
     { name: 'registry_username', opts: ['--registry-username'], help: 'User of the registry (admin or appId of SP).' },
@@ -340,7 +341,7 @@ register({
 register({
   path: 'container show',
   summary: 'Shows a group of containers.',
-  args: [A.rg(false), A.name('Nombre.', false), A.ids()],
+  args: [A.rg(false), A.name('Name.', false), A.ids()],
   table: aciTable,
   run: (a, ctx) => flat(getRes(ctx, a, T_ACI)),
 });
@@ -348,7 +349,7 @@ register({
 register({
   path: 'container logs',
   summary: 'Displays the records of a container.',
-  args: [A.rg(false), A.name('Nombre.', false), A.ids(), { name: 'container_name', opts: ['--container-name'], help: 'Contenedor.' }, { name: 'follow', opts: ['--follow'], help: 'Seguir.', type: 'bool' }],
+  args: [A.rg(false), A.name('Name.', false), A.ids(), { name: 'container_name', opts: ['--container-name'], help: 'Contenedor.' }, { name: 'follow', opts: ['--follow'], help: 'Seguir.', type: 'bool' }],
   run(a, ctx) {
     const cg = getRes(ctx, a, T_ACI);
     const c = cg.properties.containers[0];
@@ -364,7 +365,7 @@ for (const [verb, state] of [['start', 'Running'], ['stop', 'Stopped'], ['restar
   register({
     path: `container ${verb}`,
     summary: verb === 'start' ? 'Start a group of containers.' : verb === 'stop' ? 'It stops a group of containers (stop billing).' : 'Restart a group of containers.',
-    args: [A.rg(false), A.name('Nombre.', false), A.ids(), A.noWait()],
+    args: [A.rg(false), A.name('Name.', false), A.ids(), A.noWait()],
     longRunning: true,
     async run(a, ctx) {
       const cg = getRes(ctx, a, T_ACI);
@@ -381,7 +382,7 @@ for (const [verb, state] of [['start', 'Running'], ['stop', 'Stopped'], ['restar
 register({
   path: 'container delete',
   summary: 'Removes a group of containers.',
-  args: [A.rg(false), A.name('Nombre.', false), A.ids(), A.yes()],
+  args: [A.rg(false), A.name('Name.', false), A.ids(), A.yes()],
   confirm: 'Are you sure you want to perform this operation?',
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_ACI).id, op(ctx));
@@ -392,10 +393,10 @@ register({
 register({
   path: 'container exec',
   summary: 'Runs a command in an running container.',
-  args: [A.rg(false), A.name('Nombre.', false), { name: 'exec_command', opts: ['--exec-command'], help: 'Command.', required: true }, { name: 'container_name', opts: ['--container-name'], help: 'Contenedor.' }],
+  args: [A.rg(false), A.name('Name.', false), { name: 'exec_command', opts: ['--exec-command'], help: 'Command.', required: true }, { name: 'container_name', opts: ['--container-name'], help: 'Contenedor.' }],
   run(a, ctx) {
     const cg = getRes(ctx, a, T_ACI);
-    if (/^(\/bin\/)?(ba)?sh$/.test(a.exec_command)) ctx.io.out(`# (shell interactivo no disponible en el simulador)\n`);
+    if (/^(\/bin\/)?(ba)?sh$/.test(a.exec_command)) ctx.io.out(`# (interactive shell not available in simulator)\n`);
     else if (/^ls/.test(a.exec_command)) ctx.io.out(Object.keys(cg.data?.pkgs?.[cg.properties.containers[0].name]?.files ?? {}).join('\n') + '\n');
     else ctx.io.out(`(simulado) ${a.exec_command}\n`);
     return undefined;
@@ -413,7 +414,7 @@ function attachAcr(ctx: AzCtx, cluster: any, acr: string) {
     createRoleAssignment({ assignee: kid, role: 'AcrPull', scope: reg.id }, ctx.principal);
   } catch (e: any) {
     if (e?.code === 'RoleAssignmentExists') return;
-    if (e?.code === 'AuthorizationFailed') throw new ArmError('CliError', `Could not create a role assignment for ACR. Are you an Owner on this subscription?`, 1, 'Adjuntar un ACR crea una asignación de rol AcrPull: necesitas permisos de Owner o User Access Administrator.');
+    if (e?.code === 'AuthorizationFailed') throw new ArmError('CliError', `Could not create a role assignment for ACR. Are you an Owner on this subscription?`, 1, 'Attaching an ACR creates an AcrPull role assignment: you need permissions from Owner or User Access Administrator.');
     throw e;
   }
 }
@@ -423,7 +424,7 @@ register({
   summary: 'Create an administered Kubernetes cluster (AKS).',
   args: [
     A.rg(),
-    A.name('Nombre del clúster.'),
+    A.name('Cluster name.'),
     A.location(),
     { name: 'node_count', opts: ['--node-count', '-c'], help: 'Number of system group nodes.', type: 'int', default: 3 },
     { name: 'node_vm_size', opts: ['--node-vm-size', '-s'], help: 'Node size.', default: 'Standard_D2s_v5' },
@@ -506,7 +507,7 @@ register({
 register({
   path: 'aks show',
   summary: 'Shows a AKS cluster.',
-  args: [A.rg(false), A.name('Nombre del clúster.', false), A.ids()],
+  args: [A.rg(false), A.name('Cluster name.', false), A.ids()],
   table: aksTable,
   run: (a, ctx) => flat(getRes(ctx, a, T_AKS)),
 });
@@ -514,7 +515,7 @@ register({
 register({
   path: 'aks delete',
   summary: 'Removes a AKS cluster (and its group of node resources).',
-  args: [A.rg(false), A.name('Nombre del clúster.', false), A.ids(), A.yes(), A.noWait()],
+  args: [A.rg(false), A.name('Cluster name.', false), A.ids(), A.yes(), A.noWait()],
   confirm: 'Are you sure you want to perform this operation?',
   longRunning: true,
   async run(a, ctx) {
@@ -526,7 +527,7 @@ register({
 register({
   path: 'aks get-credentials',
   summary: 'Download the cluster credentials and merge them into ~/.kube/config (for kubectl).',
-  args: [A.rg(), A.name('Nombre del clúster.'), { name: 'admin', opts: ['--admin', '-a'], help: 'Admin credentials.', type: 'bool' }, { name: 'overwrite_existing', opts: ['--overwrite-existing'], help: 'Overwrite existing entries.', type: 'bool' }, { name: 'file', opts: ['--file', '-f'], help: 'File kubeconfig.', default: '~/.kube/config' }, { name: 'context', opts: ['--context'], help: 'Name of the context.' }],
+  args: [A.rg(), A.name('Cluster name.'), { name: 'admin', opts: ['--admin', '-a'], help: 'Admin credentials.', type: 'bool' }, { name: 'overwrite_existing', opts: ['--overwrite-existing'], help: 'Overwrite existing entries.', type: 'bool' }, { name: 'file', opts: ['--file', '-f'], help: 'File kubeconfig.', default: '~/.kube/config' }, { name: 'context', opts: ['--context'], help: 'Name of the context.' }],
   examples: [{ title: 'Configure kubectl.', cmd: 'az aks get-credentials -g rg-lab -n aks-lab && kubectl get nodes' }],
   async run(a, ctx) {
     const c = getRes(ctx, a, T_AKS);
@@ -560,7 +561,7 @@ async function updateCluster(ctx: AzCtx, c: any, mut: (p: any) => void, a: Args 
 register({
   path: 'aks scale',
   summary: 'Change the number of nodes in a group of nodes.',
-  args: [A.rg(), A.name('Nombre del clúster.'), { name: 'node_count', opts: ['--node-count', '-c'], help: 'Number of nodes.', type: 'int', required: true }, { name: 'nodepool_name', opts: ['--nodepool-name'], help: 'Node group.' }, A.noWait()],
+  args: [A.rg(), A.name('Cluster name.'), { name: 'node_count', opts: ['--node-count', '-c'], help: 'Number of nodes.', type: 'int', required: true }, { name: 'nodepool_name', opts: ['--nodepool-name'], help: 'Node group.' }, A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     const c = getRes(ctx, a, T_AKS);
@@ -579,7 +580,7 @@ register({
 register({
   path: 'aks update',
   summary: 'Updates a cluster (adjunct/discontinue ACR, automatic scaling, level).',
-  args: [A.rg(), A.name('Nombre del clúster.'), { name: 'attach_acr', opts: ['--attach-acr'], help: 'Grants AcrPull to the Kubelet identity.' }, { name: 'detach_acr', opts: ['--detach-acr'], help: 'Remove AcrPull.' }, { name: 'enable_cluster_autoscaler', opts: ['--enable-cluster-autoscaler', '-e'], help: 'Enable automatic scaling.', type: 'bool' }, { name: 'disable_cluster_autoscaler', opts: ['--disable-cluster-autoscaler', '-d'], help: 'Disable automatic scaling.', type: 'bool' }, { name: 'min_count', opts: ['--min-count'], help: 'Minimum.', type: 'int' }, { name: 'max_count', opts: ['--max-count'], help: 'Maximum.', type: 'int' }, { name: 'tier', opts: ['--tier'], help: 'Nivel.', choices: ['free', 'standard', 'premium'] }, { name: 'enable_oidc_issuer', opts: ['--enable-oidc-issuer'], help: 'Emisor OIDC.', type: 'bool' }, A.noWait()],
+  args: [A.rg(), A.name('Cluster name.'), { name: 'attach_acr', opts: ['--attach-acr'], help: 'Grants AcrPull to the Kubelet identity.' }, { name: 'detach_acr', opts: ['--detach-acr'], help: 'Remove AcrPull.' }, { name: 'enable_cluster_autoscaler', opts: ['--enable-cluster-autoscaler', '-e'], help: 'Enable automatic scaling.', type: 'bool' }, { name: 'disable_cluster_autoscaler', opts: ['--disable-cluster-autoscaler', '-d'], help: 'Disable automatic scaling.', type: 'bool' }, { name: 'min_count', opts: ['--min-count'], help: 'Minimum.', type: 'int' }, { name: 'max_count', opts: ['--max-count'], help: 'Maximum.', type: 'int' }, { name: 'tier', opts: ['--tier'], help: 'Nivel.', choices: ['free', 'standard', 'premium'] }, { name: 'enable_oidc_issuer', opts: ['--enable-oidc-issuer'], help: 'Emisor OIDC.', type: 'bool' }, A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     const c = getRes(ctx, a, T_AKS);
@@ -606,7 +607,7 @@ register({
 register({
   path: 'aks upgrade',
   summary: 'Updates the Kubernetes version of the cluster.',
-  args: [A.rg(), A.name('Nombre del clúster.'), { name: 'kubernetes_version', opts: ['--kubernetes-version', '-k'], help: 'Fate version.', required: true }, { name: 'control_plane_only', opts: ['--control-plane-only'], help: 'Just the control plane.', type: 'bool' }, A.yes(), A.noWait()],
+  args: [A.rg(), A.name('Cluster name.'), { name: 'kubernetes_version', opts: ['--kubernetes-version', '-k'], help: 'Fate version.', required: true }, { name: 'control_plane_only', opts: ['--control-plane-only'], help: 'Just the control plane.', type: 'bool' }, A.yes(), A.noWait()],
   confirm: 'Kubernetes may be unavailable during cluster upgrades.\n Are you sure you want to perform this operation?',
   longRunning: true,
   async run(a, ctx) {
@@ -624,7 +625,7 @@ for (const verb of ['stop', 'start'] as const) {
   register({
     path: `aks ${verb}`,
     summary: verb === 'stop' ? 'It stops a cluster (stop billing nodes).' : 'Start a stopped cluster.',
-    args: [A.rg(), A.name('Nombre del clúster.'), A.noWait()],
+    args: [A.rg(), A.name('Cluster name.'), A.noWait()],
     longRunning: true,
     async run(a, ctx) {
       const c = getRes(ctx, a, T_AKS);
@@ -653,14 +654,14 @@ register({
 register({
   path: 'aks enable-addons',
   summary: 'Enables plugins (e.g. monitoring).',
-  args: [A.rg(), A.name('Nombre del clúster.'), { name: 'addons', opts: ['--addons', '-a'], help: 'Add-ons separated by commas.', required: true }, { name: 'workspace_resource_id', opts: ['--workspace-resource-id'], help: 'Log Analytics workspace.' }],
+  args: [A.rg(), A.name('Cluster name.'), { name: 'addons', opts: ['--addons', '-a'], help: 'Add-ons separated by commas.', required: true }, { name: 'workspace_resource_id', opts: ['--workspace-resource-id'], help: 'Log Analytics workspace.' }],
   longRunning: true,
   async run(a, ctx) {
     const c = getRes(ctx, a, T_AKS);
     const r = await updateCluster(ctx, c, (p) => {
       for (const ad of String(a.addons).split(',')) {
         if (ad === 'monitoring') {
-          if (!a.workspace_resource_id) throw cliError('--workspace-resource-id es obligatorio para monitoring en el simulador.');
+          if (!a.workspace_resource_id) throw cliError('--workspace-resource-id is mandatory for monitoring in the simulator.');
           p.addonProfiles.omsagent = { enabled: true, config: { logAnalyticsWorkspaceResourceID: a.workspace_resource_id } };
         } else p.addonProfiles[ad] = { enabled: true, config: {} };
       }
@@ -672,7 +673,7 @@ register({
 register({
   path: 'aks disable-addons',
   summary: 'Disables plugins.',
-  args: [A.rg(), A.name('Nombre del clúster.'), { name: 'addons', opts: ['--addons', '-a'], help: 'Complementos.', required: true }],
+  args: [A.rg(), A.name('Cluster name.'), { name: 'addons', opts: ['--addons', '-a'], help: 'Complementos.', required: true }],
   longRunning: true,
   async run(a, ctx) {
     const c = getRes(ctx, a, T_AKS);
@@ -688,7 +689,7 @@ register({
 register({
   path: 'aks check-acr',
   summary: 'Check if the cluster can extract images from a ACR.',
-  args: [A.rg(), A.name('Nombre del clúster.'), { name: 'acr', opts: ['--acr'], help: 'ACR server (miacr.azurecr.io).', required: true }],
+  args: [A.rg(), A.name('Cluster name.'), { name: 'acr', opts: ['--acr'], help: 'ACR server (miacr.azurecr.io).', required: true }],
   run(a, ctx) {
     const c = getRes(ctx, a, T_AKS);
     const reg = regArg(ctx, a.acr);
@@ -699,7 +700,7 @@ register({
       '[2026-10-26T10:00:00Z] ACR location: ' + reg.location,
       '[2026-10-26T10:00:00Z] Checking managed identity...',
       '[2026-10-26T10:00:00Z] Kubelet managed identity client ID: ' + c.properties.identityProfile.kubeletidentity.clientId,
-      ok ? '[2026-10-26T10:00:01Z] Validating managed identity existance: SUCCEEDED\n[2026-10-26T10:00:01Z] Validating image pull permission: SUCCEEDED\n[2026-10-26T10:00:01Z] \nYour cluster can pull images from ' + reg.properties.loginServer + '!' : '[2026-10-26T10:00:01Z] Validating image pull permission: FAILED\n[2026-10-26T10:00:01Z] ACR ' + reg.properties.loginServer + ' rejected token exchange: ACR token exchange endpoint returned error status: 401. body: {"errors":[{"code":"UNAUTHORIZED"}]}\n(Ejecuta: az aks update -g ' + c.resourceGroup + ' -n ' + c.name + ' --attach-acr ' + reg.name + ')',
+      ok ? '[2026-10-26T10:00:01Z] Validating managed identity existance: SUCCEEDED\n[2026-10-26T10:00:01Z] Validating image pull permission: SUCCEEDED\n[2026-10-26T10:00:01Z] \nYour cluster can pull images from ' + reg.properties.loginServer + '!' : '[2026-10-26T10:00:01Z] Validating image pull permission: FAILED\n[2026-10-26T10:00:01Z] ACR ' + reg.properties.loginServer + 'rejected token exchange: ACR token exchange endpoint returned error status: 401. body: {"errors":[{"code":"UNAUTHORIZED"}\n(Run: az aks update -g' + c.resourceGroup + ' -n ' + c.name + ' --attach-acr ' + reg.name + ')',
     ];
     ctx.io.out(out.join('\n') + '\n');
     if (!ok) throw new ArmError('CliError', 'Validation failed: the cluster cannot pull from the ACR.', 1);
@@ -721,7 +722,7 @@ register({
 register({
   path: 'aks nodepool add',
   summary: 'Adds a group of nodes (user) to the cluster.',
-  args: [A.rg(), { name: 'cluster_name', opts: ['--cluster-name'], help: 'Cluster.', required: true }, A.name('Nombre del grupo de nodos (minúsculas, máx. 12).'), { name: 'node_count', opts: ['--node-count', '-c'], help: 'Nodos.', type: 'int', default: 3 }, { name: 'node_vm_size', opts: ['--node-vm-size', '-s'], help: 'Size.', default: 'Standard_D2s_v5' }, { name: 'mode', opts: ['--mode'], help: 'Modo.', choices: ['System', 'User'], default: 'User' }, { name: 'labels', opts: ['--labels'], help: 'Node tags.', type: 'kv' }, { name: 'node_taints', opts: ['--node-taints'], help: 'Taints.' }, A.noWait()],
+  args: [A.rg(), { name: 'cluster_name', opts: ['--cluster-name'], help: 'Cluster.', required: true }, A.name('Node pool name (up to 12 lowercase characters).'), { name: 'node_count', opts: ['--node-count', '-c'], help: 'Nodos.', type: 'int', default: 3 }, { name: 'node_vm_size', opts: ['--node-vm-size', '-s'], help: 'Size.', default: 'Standard_D2s_v5' }, { name: 'mode', opts: ['--mode'], help: 'Modo.', choices: ['System', 'User'], default: 'User' }, { name: 'labels', opts: ['--labels'], help: 'Node tags.', type: 'kv' }, { name: 'node_taints', opts: ['--node-taints'], help: 'Taints.' }, A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     const c = getRes(ctx, { ...a, name: a.cluster_name }, T_AKS);
@@ -735,7 +736,7 @@ register({
 register({
   path: 'aks nodepool scale',
   summary: 'Climb a group of nodes.',
-  args: [A.rg(), { name: 'cluster_name', opts: ['--cluster-name'], help: 'Cluster.', required: true }, A.name('Grupo de nodos.'), { name: 'node_count', opts: ['--node-count', '-c'], help: 'Nodos.', type: 'int', required: true }, A.noWait()],
+  args: [A.rg(), { name: 'cluster_name', opts: ['--cluster-name'], help: 'Cluster.', required: true }, A.name('Node pool.'), { name: 'node_count', opts: ['--node-count', '-c'], help: 'Nodos.', type: 'int', required: true }, A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     const c = getRes(ctx, { ...a, name: a.cluster_name }, T_AKS);
@@ -752,7 +753,7 @@ register({
 register({
   path: 'aks nodepool delete',
   summary: 'Eliminates a group of nodes.',
-  args: [A.rg(), { name: 'cluster_name', opts: ['--cluster-name'], help: 'Cluster.', required: true }, A.name('Grupo de nodos.'), A.noWait()],
+  args: [A.rg(), { name: 'cluster_name', opts: ['--cluster-name'], help: 'Cluster.', required: true }, A.name('Node pool.'), A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     const c = getRes(ctx, { ...a, name: a.cluster_name }, T_AKS);
@@ -765,11 +766,10 @@ register({
 register({
   path: 'aks command invoke',
   summary: 'Run a kubectl command in the cluster without the need for kubeconfig.',
-  args: [A.rg(), A.name('Nombre del clúster.'), { name: 'command', opts: ['--command', '-c'], help: 'Command, e.g. "kubectl get pods -A".', required: true }],
+  args: [A.rg(), A.name('Cluster name.'), { name: 'command', opts: ['--command', '-c'], help: 'Command, e.g. "kubectl get pods -A".', required: true }],
   async run(a, ctx) {
     const c = getRes(ctx, a, T_AKS);
     authorize(ctx.principal, `${T_AKS}/runcommand/action`, c.id);
-    const { runKubectlAgainst } = await import('../../commands/kubectl');
     ctx.io.out(`command started at ${nowIso()}, finished at ${nowIso()} with exitcode=0\n`);
     await runKubectlAgainst(c, String(a.command).replace(/^kubectl\s+/, '').split(/\s+/), { sess: ctx.sess, io: ctx.io });
     return undefined;

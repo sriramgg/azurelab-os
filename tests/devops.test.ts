@@ -196,9 +196,9 @@ stages:
     expect(err('steps:\n- template: templates/build.yml\n  parameters:\n    runTests: quizas')).toMatch(/not a valid Boolean/);
     expect(err('parameters:\n- name: entorno\n  values: [dev, prod]\nsteps:\n- script: echo hola', { entorno: 'test' })).toMatch(/not a valid value/);
     expect(err('parameters:\n- name: obligatorio\n  type: string\nsteps:\n- script: echo hola')).toMatch(/A value for the 'obligatorio' parameter must be provided/);
-    expect(err('jobs:\n- template: templates/build.yml')).toMatch(/se esperaba una plantilla de jobs/);
+    expect(err('jobs:\n- template: templates/build.yml')).toMatch(/expected a jobs template/);
     put('templates/loop.yml', 'steps:\n- template: loop.yml');
-    expect(err('steps:\n- template: templates/loop.yml')).toMatch(/anidadas demasiado/);
+    expect(err('steps:\n- template: templates/loop.yml')).toMatch(/Template nesting is too deep/);
     const ok = compilePipeline(p, 'tpl-lab', 'main', 'probe.yml', { text: 'steps:\n- template: /templates/build.yml\n  parameters:\n    runTests: false' });
     expect(ok.stages[0].jobs[0].steps).toEqual(['Usar Node 20.x', 'Sin pruebas']);
   });

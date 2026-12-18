@@ -32,7 +32,7 @@ const spJson = (sp: ServicePrincipal) => ({ accountEnabled: true, alternativeNam
 
 function requireAdmin(ctx: AzCtx) {
   if (!isDirectoryAdmin(ctx.principal)) {
-    throw new ArmError('Authorization_RequestDenied', 'Insufficient privileges to complete the operation.', 403, 'Las operaciones de Microsoft Entra requieren un rol de directorio (p. ej. Administrador de usuarios). Tu sesión actual no lo tiene.');
+    throw new ArmError('Authorization_RequestDenied', 'Insufficient privileges to complete the operation.', 403, 'Microsoft Entra operations require a directory role such as User Administrator. Check your current role.');
   }
 }
 
@@ -112,7 +112,7 @@ register({
   summary: 'Displays the user who has logged in.',
   args: [],
   run(_a, ctx) {
-    if (ctx.principal.type !== 'User') throw new ArmError('CliError', '/me request is only valid with delegated authentication flow.', 1, 'Has iniciado sesión con una entidad de servicio: usa "az ad sp show --id <appId>".');
+    if (ctx.principal.type !== 'User') throw new ArmError('CliError', '/me request is only valid with delegated authentication flow.', 1, 'You are logged in with a service principal: use "az ad sp show --id <appId>".');
     return userJson(getState().users.find((u) => u.id === ctx.principal.objectId)!);
   },
 });
@@ -482,7 +482,7 @@ register({
 register({
   path: 'identity create',
   summary: 'Creates a managed identity assigned by the user.',
-  args: [A.rg(), A.name('Nombre de la identidad.'), A.location(), A.tags()],
+  args: [A.rg(), A.name('Identity name.'), A.location(), A.tags()],
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
     return flat(await putResource({ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', name: a.name, location: a.location, tags: a.tags, properties: {} }, rg.name, op(ctx)));
@@ -500,14 +500,14 @@ register({
 register({
   path: 'identity show',
   summary: 'It shows a managed identity.',
-  args: [A.rg(false), A.name('Nombre.', false), A.ids()],
+  args: [A.rg(false), A.name('Name.', false), A.ids()],
   run: (a, ctx) => flat(getRes(ctx, a, 'Microsoft.ManagedIdentity/userAssignedIdentities')),
 });
 
 register({
   path: 'identity delete',
   summary: 'Eliminates a managed identity.',
-  args: [A.rg(false), A.name('Nombre.', false), A.ids()],
+  args: [A.rg(false), A.name('Name.', false), A.ids()],
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, 'Microsoft.ManagedIdentity/userAssignedIdentities').id, op(ctx));
     return undefined;

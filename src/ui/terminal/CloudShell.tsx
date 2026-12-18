@@ -280,7 +280,7 @@ export function CloudShell() {
       const blob = new Blob([content], { type: 'application/octet-stream' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = abs.split('/').pop() ?? 'fichero';
+      a.download = abs.split('/').pop() ?? 'file';
       a.click();
       URL.revokeObjectURL(a.href);
     } catch {

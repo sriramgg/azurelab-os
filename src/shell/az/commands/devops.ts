@@ -33,7 +33,7 @@ const projArg: AzArg = { name: 'project', opts: ['--project', '-p'], help: 'Proj
 
 function project(ctx: AzCtx, a: Args): DevOpsProject {
   const o = a.org ?? ctx.sess.az.defaults.organization;
-  if (o && !String(o).toLowerCase().includes(org().toLowerCase())) throw new ArmError('DevOpsError', `TF400813: The user is not authorized to access this resource. (Tu organización simulada es ${orgUrl()})`, 401);
+  if (o && !String(o).toLowerCase().includes(org().toLowerCase())) throw new ArmError('DevOpsError', `TF400813: The user is not authorized to access this resource. (Your simulated organization is ${orgUrl()})`, 401);
   return getProject(a.project ?? ctx.sess.az.defaults.project);
 }
 
@@ -47,10 +47,10 @@ register({
   path: 'devops configure',
   summary: 'Sets the default values for Azure DevOps (organization and project).',
   noLogin: true,
-  args: [{ name: 'defaults', opts: ['--defaults', '-d'], help: 'organization=https://dev.azure.com/<org> project=<proyecto>', type: 'kv' }, { name: 'list', opts: ['--list', '-l'], help: 'Lists the settings.', type: 'bool' }],
+  args: [{ name: 'defaults', opts: ['--defaults', '-d'], help: 'organization=https://dev.azure.com/<org> project=<project>', type: 'kv' }, { name: 'list', opts: ['--list', '-l'], help: 'Lists the settings.', type: 'bool' }],
   run(a, ctx) {
     if (a.list || !a.defaults) {
-      ctx.io.out(`[defaults]\norganization = ${ctx.sess.az.defaults.organization ?? ''}\nproject = ${ctx.sess.az.defaults.project ?? ''}\n\n(Tu organización simulada es ${orgUrl()})\n`);
+      ctx.io.out(`[defaults]\norganization = ${ctx.sess.az.defaults.organization ?? ''}\nproject = ${ctx.sess.az.defaults.project ?? ''}\n\n(Your simulated organization is ${orgUrl()})\n`);
       return undefined;
     }
     for (const [k, v] of Object.entries<string>(a.defaults)) ctx.sess.az.defaults[k] = v;
@@ -78,7 +78,7 @@ register({
 register({
   path: 'devops project show',
   summary: 'Shows a project.',
-  args: [{ name: 'project', opts: ['--project', '-p'], help: 'Proyecto.', required: true }, orgArg],
+  args: [{ name: 'project', opts: ['--project', '-p'], help: 'Project.', required: true }, orgArg],
   run: (a, ctx) => projJson(project(ctx, a)),
 });
 
@@ -97,7 +97,7 @@ register({
   path: 'devops service-endpoint azurerm create',
   summary: 'Creates an Azure Resource Manager service connection with a service principal.',
   args: [{ name: 'name', opts: ['--name'], help: 'Connection name.', required: true }, { name: 'sp_id', opts: ['--azure-rm-service-principal-id'], help: 'service principal appId.', required: true }, { name: 'sub_id', opts: ['--azure-rm-subscription-id'], help: 'Subscription ID.', required: true }, { name: 'sub_name', opts: ['--azure-rm-subscription-name'], help: 'Subscription name.', required: true }, { name: 'tenant', opts: ['--azure-rm-tenant-id'], help: 'Go to the tenant\'s.', required: true }, projArg, orgArg],
-  examples: [{ title: 'With the secret in the environment variable.', cmd: 'export AZURE_DEVOPS_EXT_AZURE_RM_SERVICE_PRINCIPAL_KEY=<secreto>; az devops service-endpoint azurerm create --name sc-azure-lab --azure-rm-service-principal-id <appId> --azure-rm-subscription-id <sub> --azure-rm-subscription-name "Azure Lab - Desarrollo" --azure-rm-tenant-id <tenant>' }],
+  examples: [{ title: 'With the secret in the environment variable.', cmd: 'export AZURE_DEVOPS_EXT_AZURE_RM_SERVICE_PRINCIPAL_KEY=<secret>; az devops service-endpoint azurerm create --name sc-azure-lab --azure-rm-service-principal-id <appId> --azure-rm-subscription-id <sub> --azure-rm-subscription-name "Azure Lab - Development" --azure-rm-tenant-id <tenant>' }],
   async run(a, ctx) {
     const p = project(ctx, a);
     let secret = ctx.sess.env.AZURE_DEVOPS_EXT_AZURE_RM_SERVICE_PRINCIPAL_KEY;
@@ -372,13 +372,13 @@ register({
   examples: [{ title: 'Create and run a pipeline.', cmd: 'az pipelines create --name ci-app --repository lab-devops --branch main --repository-type tfsgit --yml-path /azure-pipelines.yml' }],
   run(a, ctx) {
     const p = project(ctx, a);
-    if (a.repository_type === 'github') throw new ArmError('DevOpsError', 'El simulador sólo admite repositorios de Azure Repos (tfsgit).', 400);
+    if (a.repository_type === 'github') throw new ArmError('DevOpsError', 'The simulator only supports Azure Repos (tfsgit) repositories.', 400);
     const r = getRepo(p, a.repository ?? p.name);
     const pl = createPipeline(p, a.name, r, a.yml_path ?? 'azure-pipelines.yml', a.branch);
     const result: any = { id: Number(pl.id), name: pl.name, path: '\\', process: { yamlFilename: pl.yamlPath, type: 2 }, repository: { id: r.id, name: r.name, type: 'TfsGit' }, url: `${orgUrl()}/${encodeURIComponent(p.name)}/_build?definitionId=${pl.id}` };
     if (!a.skip_first_run) {
       const run = queueRun(p, pl, a.branch ?? r.defaultBranch, 'manual', who(ctx));
-      ctx.io.err(`Queued pipeline run ${run.buildNumber} (id ${run.id}). Sigue la ejecución en Azure DevOps > Pipelines.\n`);
+      ctx.io.err(`Queued pipeline run ${run.buildNumber} (id ${run.id}). Follow the execution in Azure DevOps > Pipelines.\n`);
     }
     return result;
   },
@@ -409,7 +409,7 @@ register({
 register({
   path: 'pipelines run',
   summary: 'Line up a pipeline.',
-  args: [{ name: 'id', opts: ['--id'], help: 'Id.' }, { name: 'name', opts: ['--name'], help: 'Name.' }, { name: 'branch', opts: ['--branch'], help: 'Rama.' }, { name: 'variables', opts: ['--variables'], help: 'Variables nombre=valor.', type: 'kv' }, { name: 'parameters', opts: ['--parameters'], help: 'Parameters at run time nombre=valor (those declared in parameters: YAML).', type: 'kv' }, projArg, orgArg, { name: 'open', opts: ['--open'], help: 'Abrir.', type: 'bool' }],
+  args: [{ name: 'id', opts: ['--id'], help: 'Id.' }, { name: 'name', opts: ['--name'], help: 'Name.' }, { name: 'branch', opts: ['--branch'], help: 'Rama.' }, { name: 'variables', opts: ['--variables'], help: 'Variables name=value.', type: 'kv' }, { name: 'parameters', opts: ['--parameters'], help: 'Parameters at run time name=value (those declared in parameters: YAML).', type: 'kv' }, projArg, orgArg, { name: 'open', opts: ['--open'], help: 'Abrir.', type: 'bool' }],
   examples: [{ title: 'Run in production by passing a parameter.', cmd: 'az pipelines run --name cd --branch main --parameters entorno=prod' }],
   run(a, ctx) {
     const p = project(ctx, a);
@@ -486,7 +486,7 @@ register({
 register({
   path: 'pipelines variable create',
   summary: 'Creates a pipeline variable (optionally secret).',
-  args: [{ name: 'pipeline_name', opts: ['--pipeline-name'], help: 'Pipeline.', required: true }, { name: 'name', opts: ['--name'], help: 'Name.', required: true }, { name: 'value', opts: ['--value'], help: 'Valor.' }, { name: 'secret', opts: ['--secret'], help: 'Secreta.', type: 'bool' }, { name: 'allow_override', opts: ['--allow-override'], help: 'Allow to overwrite when executing.', type: 'bool' }, projArg, orgArg],
+  args: [{ name: 'pipeline_name', opts: ['--pipeline-name'], help: 'Pipeline.', required: true }, { name: 'name', opts: ['--name'], help: 'Name.', required: true }, { name: 'value', opts: ['--value'], help: 'Value.' }, { name: 'secret', opts: ['--secret'], help: 'Secreta.', type: 'bool' }, { name: 'allow_override', opts: ['--allow-override'], help: 'Allow to overwrite when executing.', type: 'bool' }, projArg, orgArg],
   run(a, ctx) {
     const p = project(ctx, a);
     const pl = pipelineArg(p, { name: a.pipeline_name });
@@ -509,7 +509,7 @@ register({
 register({
   path: 'pipelines variable-group create',
   summary: 'Creates a group of variables (Library).',
-  args: [{ name: 'name', opts: ['--name'], help: 'Name.', required: true }, { name: 'variables', opts: ['--variables'], help: 'Variables nombre=valor.', type: 'kv', required: true }, { name: 'authorize', opts: ['--authorize'], help: 'Authorize for all pipelines.', type: 'bool' }, projArg, orgArg],
+  args: [{ name: 'name', opts: ['--name'], help: 'Name.', required: true }, { name: 'variables', opts: ['--variables'], help: 'Variables name=value.', type: 'kv', required: true }, { name: 'authorize', opts: ['--authorize'], help: 'Authorize for all pipelines.', type: 'bool' }, projArg, orgArg],
   run(a, ctx) {
     const p = project(ctx, a);
     const previous = p.variableGroups.find(x => ciEq(x.name, a.name));

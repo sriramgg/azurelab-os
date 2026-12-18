@@ -8,7 +8,7 @@ const data = path.join(work,'data'), mirror=path.join(work,'copy');
 fs.mkdirSync(data); fs.mkdirSync(mirror);
 let srv, page, browser, base, port=0;
 const failures=[], opened=[], flows=[], details=[], checks=[];
-const names={rg:'rg-lab',vnet:'vnet-lab',storage:'stlabpractice22',vm:'vm-lab',plan:'lab-plan',webapp:'web-labpractice22',sql:'labdb1',keyvault:'vault-labpractice22',nsg:'nsg-lab',pip:'pip-lab',acr:'acrlabpractice22',aks:'aks-lab',aci:'aci-lab',law:'law-lab',appinsights:'insights-lab',identity:'id-lab',dns:'practice22.example.org',servicebus:'bus-labpractice22'};
+const names={rg:'rg-lab',vnet:'vnet-lab',storage:'stlabpractice22',vm:'vm-lab',plan:'lab-plan',webapp:'web-labpractice22',sql:'labdb1',keyvault:'vault-labpractice22',nsg:'nsg-lab',pip:'pip-lab',acr:'acrlabpractice22',aks:'aks-lab',aci:'aci-lab',law:'law-lab',appinsights:'insights-lab',identity:'id-lab',dns:'practice22.example.org',servicebus:'bus-labpractice22',lb:'web-lb',gateway:'app-gateway',frontdoor:'front-door'};
 const exact=process.env.EXACT_VM==='1';
 if(exact) { names.rg='rg-sample'; names.vm='rg-demo'; }
 async function launch(distDir='dist'){
@@ -60,6 +60,10 @@ async function create(id,name){
   if(id==='webapp')await field('plan').selectOption({index:1});
   for (const t of tabs.slice(1,-1)){
     await tab(t);
+    if(t==='Routing'){
+      const primary=read().resources.find(x=>x.name===(id==='frontdoor'?names.gateway:names.webapp));
+      await field('primary').selectOption(primary.id);
+    }
     if(t==='Tags') await field('tags').fill(exact?'project = web':'environment=practice');
     if(id==='vm' && t==='Management')await field('identity').check();
     if(id==='vnet'&&t==='IP addresses'){
@@ -91,7 +95,7 @@ async function create(id,name){
   function entry(s){return id==='rg'?s.resourceGroups.find(g=>g.name===name):s.resources.find(r=>r.name.split('/').at(-1)===name);}
   const item=entry(db);
   // Preserve the exact original tag in an old group, including v2's surrounding spaces.
-  const legacyGroup=process.env.PREVIOUS_DIST && id==='rg';
+  const legacyGroup=process.env.PREVIOUS_DIST && process.env.LEGACY_V2==='1' && id==='rg';
   assert.deepEqual(item?.tags,legacyGroup?{'project ':' web'}:exact?{project:'web'}:{environment:'practice'});
   assert.ok(item,'missing from server '+name);assert.equal(entry(stored)?.id,item.id,'missing from mirror');
   assert.ok(entry(read(mirror,'inventory.json')),'missing in inventory');
@@ -130,6 +134,12 @@ async function create(id,name){
 async function newPage(){
   page=await browser.newPage({viewport:{width:1440,height:900}});
   page.setDefaultTimeout(4000);
+  page.on('console',m=>{
+    if(!['error','warning'].includes(m.type()))return;
+    const message=m.text().slice(0,275);
+    console.log('BROWSER',m.type(),page.url().split('#')[1],message);
+    if(m.type()==='error') failures.push(['console',message]);
+  });
   page.on('pageerror',e=>{failures.push([page.url(),e.message]);console.log('Page exception',e.message)});
   page.on('response',r=>{if(r.status()>=400)failures.push([r.url(),r.status()])});
   await page.goto(base);
@@ -255,6 +265,38 @@ async function more() {
     catch(e) { console.error('ROUTE',hash,e.message.slice(0,200));failures.push([hash,e.message]);if(failures.length>20) throw e;await page.goto(base);await page.locator('main').waitFor(); }
   }
   const resource = (name,sec) => '#/resource/'+encodeURIComponent(fixture.cloud.resources.find(x=>x.name===name).id)+'/'+sec;
+  await goto(resource(names.aks,'config'));
+  await page.getByLabel('Monitoring workspace').selectOption({label:names.law+' ('+names.rg+')'});
+  await page.getByRole('button',{name:'Enable monitoring',exact:true}).click();
+  await page.getByText('Open container logs',{exact:true}).click();
+  const query=page.getByLabel('Log query');
+  await query.fill('MissingTable | take 5');
+  await query.press('Shift+Enter');
+  await page.getByText(/Unknown table or expression/).waitFor();
+  const samples=page.locator('[data-query]');
+  assert.equal(await samples.count(),9);
+  for (const sample of await samples.all()) {
+    await sample.click();
+    await query.press('Shift+Enter');
+    const body=await page.locator('main').innerText();
+    assert.ok(!body.includes('The query is invalid') && /[0-9]+ results/.test(body),body.slice(-620));
+  }
+  checks.push('AKS monitoring linked to a workspace, invalid KQL recovery and all nine examples');
+  await goto(resource(names.frontdoor,'overview'));
+  await page.getByText('Test routing',{exact:true}).click();
+  await page.getByText('HTTP 200 · Request served',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Healthy',{exact:true}).count(),2);
+  checks.push('Front Door via Application Gateway to App Service returned HTTP 200');
+  await goto(resource(names.lb,'traffic'));
+  await page.getByText('Configure HTTP',{exact:true}).click();
+  await page.getByText(/Rule saved/).waitFor();
+  await page.getByText('Test port 80',{exact:true}).click();
+  await page.getByText(/No healthy backend/).waitFor();
+  checks.push('Load balancer detects a missing web server');
+  await goto(resource(names.vm,'networking'));
+  await page.getByText('Check connection',{exact:true}).click();
+  await page.getByText(/The VM has no public IP/).waitFor();
+  checks.push('Network troubleshooting distinguishes a VM without a public IP');
   async function untilDisk(check,label,file='nube.json') {
     for(let i=0;i<60;i++){
       if ([data,mirror].every(dir => fs.existsSync(path.join(dir,file)) && check(read(dir,file)))) {
@@ -311,6 +353,12 @@ async function more() {
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   checks.push('Dark theme remains after reload');
   await page.locator('[title="Settings"]').click();
+  await page.getByRole('button',{name:'Recovery points'}).click();
+  const backup=page.waitForEvent('download');
+  await page.locator('a[href^="/api/backups/nube.json"]').first().click();
+  const snapshot=JSON.parse(fs.readFileSync(await (await backup).path(),'utf8'));
+  assert.equal(snapshot.schema,1);
+  checks.push('An automatic cloud recovery point downloaded and parsed');
   const dl=page.waitForEvent('download');
   await page.getByRole('button',{name:'Export',exact:true}).click();
   const download=await dl;

@@ -85,9 +85,9 @@ export function Editor() {
       ctx.fs.mkdir(path.split('/').slice(0, -1).join('/') || '/', true);
       ctx.fs.writeFile(path, text);
       setSaved(text);
-      toast(`Guardado: ${path.replace(ctx.home, '~')}`, 'success');
+      toast(`Saved: ${path.replace(ctx.home, '~')}`, 'success');
     } catch (e: any) {
-      toast('Could not close temporary folder: %s', 'error', e?.message === 'EACCES' || e?.code === 'EACCES' ? 'Permission denied (use sweat or save in your personal directory).' : String(e?.message ?? e));
+      toast('Could not save the file', 'error', e?.message === 'EACCES' || e?.code === 'EACCES' ? 'Permission denied (use sudo or save in your home directory).' : String(e?.message ?? e));
     }
   };
 
@@ -165,7 +165,7 @@ export function Editor() {
 function errorPage(url: string, error: string, hint?: string) {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return `<!doctype html><html><body style="font-family:Segoe UI,sans-serif;padding:60px;color:#202124;background:#fff">
-<div style="font-size:60px">😕</div><h1 style="font-weight:400">No se puede acceder a este sitio</h1>
+<div style="font-size:60px">😕</div><h1 style="font-weight:400">This site cannot be reached</h1>
 <p><b>${esc(url)}</b></p><p style="color:#5f6368">${esc(error)}</p>
 ${hint ? `<p style="background:#e8f0fe;padding:10px 14px;border-radius:6px">💡 ${esc(hint)}</p>` : ''}
 <p style="color:#5f6368;font-size:13px">ERR_CONNECTION_TIMED_OUT</p></body></html>`;

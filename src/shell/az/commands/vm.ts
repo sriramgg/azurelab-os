@@ -1,4 +1,5 @@
 // az vm / disk.
+import { upsertSubnet } from '../../../engine/services/networkOps';
 import { register, group, A, cliError, type Args, type AzCtx } from '../framework';
 import { getState, changed } from '../../../engine/store';
 import { ArmError } from '../../../engine/errors';
@@ -87,7 +88,7 @@ register({
   summary: 'Create a virtual machine (and, if needed, your network, NSG, IP public and network interface).',
   args: [
     A.rg(),
-    A.name('Nombre de la máquina virtual.'),
+    A.name('Name of the virtual machine.'),
     { name: 'image', opts: ['--image'], help: `Image: alias (${VM_IMAGES.map((i) => i.alias).join(', ')}) or URN publisher:offer:sku:version.` },
     { name: 'size', opts: ['--size'], help: 'Size of the VM. See `az vm list-sizes -l <region>`.', default: 'Standard_DS1_v2' },
     A.location(),
@@ -169,7 +170,6 @@ register({
         if (!vnet) {
           await putResource({ type: 'Microsoft.Network/virtualNetworks', name: vnetName, location, tags: a.tags, properties: { addressSpace: { addressPrefixes: [a.vnet_address_prefix] }, subnets: [{ name: subnetName, properties: { addressPrefix: a.subnet_address_prefix } }] } }, rg.name, o);
         } else if (!(vnet.properties.subnets ?? []).some((s: any) => ciEq(s.name, subnetName))) {
-          const { upsertSubnet } = await import('../../../engine/services/networkOps');
           upsertSubnet(vnet.id, { name: subnetName, addressPrefix: a.subnet_address_prefix }, ctx.principal);
         }
         subnetId = `${vnetId}/subnets/${subnetName}`;
@@ -249,7 +249,7 @@ register({
 register({
   path: 'vm show',
   summary: 'Gets details of a VM.',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids(), { name: 'show_details', opts: ['--show-details', '-d'], help: 'Includes power state and IPs.', type: 'bool' }],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids(), { name: 'show_details', opts: ['--show-details', '-d'], help: 'Includes power state and IPs.', type: 'bool' }],
   table: vmTable,
   run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
@@ -261,7 +261,7 @@ function powerCmd(action: PowerAction, summary: string, warn?: string) {
   register({
     path: `vm ${action}`,
     summary,
-    args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids(), A.noWait(), ...(action === 'stop' ? [{ name: 'skip_shutdown', opts: ['--skip-shutdown'], help: 'Turn off without closing the SO.', type: 'bool' as const }] : [])],
+    args: [A.rg(false), A.name('Name of the VM.', false), A.ids(), A.noWait(), ...(action === 'stop' ? [{ name: 'skip_shutdown', opts: ['--skip-shutdown'], help: 'Turn off without closing the SO.', type: 'bool' as const }] : [])],
     longRunning: true,
     async run(a, ctx) {
       const ids = a.ids?.length ? a.ids : [getRes(ctx, a, T_VM).id];
@@ -272,15 +272,15 @@ function powerCmd(action: PowerAction, summary: string, warn?: string) {
   });
 }
 
-powerCmd('start', 'Inicia una VM detenida.');
-powerCmd('stop', 'Apaga una VM (sigue facturando el proceso: usa deallocate para dejar de pagar).', 'Being powered off but still billed for compute. Use \'az vm deallocate\' to stop billing. (Una VM detenida pero no desasignada SIGUE facturando el proceso.)');
-powerCmd('deallocate', 'Desasigna una VM: libera el hardware y deja de facturar el proceso.');
-powerCmd('restart', 'Reinicia una VM.');
+powerCmd('start', 'Start a stopped VM.');
+powerCmd('stop', 'Stop a VM. Compute charges continue until deallocation.', 'The VM is powered off. Use az vm deallocate to stop compute charges.');
+powerCmd('deallocate', 'Deallocate a VM and stop compute charges.');
+powerCmd('restart', 'Restart a VM.');
 
 register({
   path: 'vm delete',
   summary: 'Removes a VM (the NIC, the public IP, the NSG and the NO network are removed).',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids(), A.yes(), A.noWait(), { name: 'force_deletion', opts: ['--force-deletion'], help: 'Forzar.', type: 'bool' }],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids(), A.yes(), A.noWait(), { name: 'force_deletion', opts: ['--force-deletion'], help: 'Forzar.', type: 'bool' }],
   confirm: 'Are you sure you want to perform this operation?',
   longRunning: true,
   async run(a, ctx) {
@@ -293,7 +293,7 @@ register({
 register({
   path: 'vm resize',
   summary: 'Change the size of a VM (it restarts if it is running).',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids(), { name: 'size', opts: ['--size'], help: 'New size.', required: true }, A.noWait()],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids(), { name: 'size', opts: ['--size'], help: 'New size.', required: true }, A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
@@ -322,7 +322,7 @@ register({
 register({
   path: 'vm list-ip-addresses',
   summary: 'Lists the IP addresses of the VMs.',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids()],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids()],
   table: (r: any[]) => r.map((x) => ({ VirtualMachine: x.virtualMachine.name, PublicIPAddresses: x.virtualMachine.network.publicIpAddresses.map((p: any) => p.ipAddress).join(','), PrivateIPAddresses: x.virtualMachine.network.privateIpAddresses.join(',') })),
   run(a, ctx) {
     const vms = a.name || a.ids?.length ? [getRes(ctx, a, T_VM)] : listInSub(ctx, T_VM, a.resource_group);
@@ -337,7 +337,7 @@ register({
 register({
   path: 'vm open-port',
   summary: 'Opens an input port in the NSG of the VM network interface.',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids(), { name: 'port', opts: ['--port'], help: 'Port or rank (80, 8000-8100, * or comma-separated list).', required: true }, { name: 'priority', opts: ['--priority'], help: 'Rule priority.', type: 'int', default: 900 }],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids(), { name: 'port', opts: ['--port'], help: 'Port or rank (80, 8000-8100, * or comma-separated list).', required: true }, { name: 'priority', opts: ['--priority'], help: 'Rule priority.', type: 'int', default: 900 }],
   examples: [{ title: 'Open port 80.', cmd: 'az vm open-port -g rg-lab -n vm-web --port 80' }],
   run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
@@ -348,7 +348,7 @@ register({
 register({
   path: 'vm get-instance-view',
   summary: 'It gets the instance view (energy status, agent...) of a VM.',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids()],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids()],
   run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
     return { ...flat(vm), instanceView: instanceView(vm) };
@@ -358,13 +358,13 @@ register({
 register({
   path: 'vm run-command invoke',
   summary: 'Run a script inside the VM through the VM agent (without SSH).',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids(), { name: 'command_id', opts: ['--command-id'], help: 'RunShellScript (Linux) or RunPowerShellScript (Windows).', required: true }, { name: 'scripts', opts: ['--scripts'], help: 'Script lines (or @file).', type: 'list' }, { name: 'parameters', opts: ['--parameters'], help: 'Parameters nombre=valor.', type: 'list' }],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids(), { name: 'command_id', opts: ['--command-id'], help: 'RunShellScript (Linux) or RunPowerShellScript (Windows).', required: true }, { name: 'scripts', opts: ['--scripts'], help: 'Script lines (or @file).', type: 'list' }, { name: 'parameters', opts: ['--parameters'], help: 'Parameters name=value.', type: 'list' }],
   examples: [{ title: 'Install nginx on a Linux VM.', cmd: 'az vm run-command invoke -g rg-lab -n vm-web --command-id RunShellScript --scripts "sudo apt-get update && sudo apt-get install -y nginx"' }],
   longRunning: true,
   async run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
     authorize(ctx.principal, 'Microsoft.Compute/virtualMachines/runCommand/action', vm.id);
-    if (vmPowerState(vm) !== 'running') throw new ArmError('Conflict', `The operation 'RunCommand' is not allowed on VM '${vm.name}' because the VM is not running (estado: ${vmPowerState(vm)}).`, 409);
+    if (vmPowerState(vm) !== 'running') throw new ArmError('Conflict', `The operation 'RunCommand' is not allowed on VM '${vm.name}' because the VM is not running (state: ${vmPowerState(vm)}).`, 409);
     let lines: string[] = a.scripts ?? [];
     if (lines.length === 1 && lines[0].startsWith('@')) lines = [ctx.readFileArg(lines[0].slice(1))];
     const script = lines.join('\n');
@@ -390,7 +390,7 @@ register({
 register({
   path: 'vm extension set',
   summary: 'Install or update an extension of VM (e.g. CustomScript or the Azure Monitor agent).',
-  args: [A.rg(), { name: 'vm_name', opts: ['--vm-name'], help: 'Name of the VM.', required: true }, A.name('Nombre de la extensión (p. ej. CustomScript, AzureMonitorLinuxAgent).'), { name: 'publisher', opts: ['--publisher'], help: 'Publisher (e.g. Microsoft.Azure.Extensions, Microsoft.Azure.Monitor).', required: true }, { name: 'version', opts: ['--version'], help: 'Version.' }, { name: 'settings', opts: ['--settings'], help: 'Configuration JSON or @file.', type: 'json' }, { name: 'protected_settings', opts: ['--protected-settings'], help: 'JSON protected configuration.', type: 'json' }, A.noWait()],
+  args: [A.rg(), { name: 'vm_name', opts: ['--vm-name'], help: 'Name of the VM.', required: true }, A.name('Extension name (e.g. CustomScript, AzureMonitorLinuxAgent).'), { name: 'publisher', opts: ['--publisher'], help: 'Publisher (e.g. Microsoft.Azure.Extensions, Microsoft.Azure.Monitor).', required: true }, { name: 'version', opts: ['--version'], help: 'Version.' }, { name: 'settings', opts: ['--settings'], help: 'Configuration JSON or @file.', type: 'json' }, { name: 'protected_settings', opts: ['--protected-settings'], help: 'JSON protected configuration.', type: 'json' }, A.noWait()],
   examples: [{ title: 'Run a script with CustomScript.', cmd: `az vm extension set -g rg-lab --vm-name vm-web -n CustomScript --publisher Microsoft.Azure.Extensions --settings '{"commandToExecute":"apt-get install -y nginx"}'` }],
   longRunning: true,
   async run(a, ctx) {
@@ -430,7 +430,7 @@ register({
 register({
   path: 'vm identity assign',
   summary: 'Enables the identity managed (assigned by the system) of the VM.',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids(), { name: 'role', opts: ['--role'], help: 'Role to assign to identity.' }, { name: 'scope', opts: ['--scope'], help: 'Role area.' }],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids(), { name: 'role', opts: ['--role'], help: 'Role to assign to identity.' }, { name: 'scope', opts: ['--scope'], help: 'Role area.' }],
   run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
     patchResource(vm.id, (r) => (r.identity = resolveIdentity(getState(), { type: 'SystemAssigned' }, r.identity, r.name, r.id)), { principal: ctx.principal, opName: 'Assign Managed Identity' });
@@ -442,7 +442,7 @@ register({
 register({
   path: 'vm identity show',
   summary: 'Displays the administered identity of the VM.',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids()],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids()],
   run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
     return vm.identity ?? undefined;
@@ -452,7 +452,7 @@ register({
 register({
   path: 'vm disk attach',
   summary: 'Connect a data disk (existing or new) to a VM.',
-  args: [A.rg(), { name: 'vm_name', opts: ['--vm-name'], help: 'Name of the VM.', required: true }, A.name('Nombre o ID del disco.'), { name: 'new', opts: ['--new'], help: 'Create a new album.', type: 'bool' }, { name: 'size_gb', opts: ['--size-gb', '-z'], help: 'Size of the new disk.', type: 'int' }, { name: 'sku', opts: ['--sku'], help: 'SKU from the new disk.', choices: ['Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS'], default: 'Premium_LRS' }, { name: 'lun', opts: ['--lun'], help: 'LUN.', type: 'int' }],
+  args: [A.rg(), { name: 'vm_name', opts: ['--vm-name'], help: 'Name of the VM.', required: true }, A.name('Disk name or ID.'), { name: 'new', opts: ['--new'], help: 'Create a new album.', type: 'bool' }, { name: 'size_gb', opts: ['--size-gb', '-z'], help: 'Size of the new disk.', type: 'int' }, { name: 'sku', opts: ['--sku'], help: 'SKU from the new disk.', choices: ['Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS'], default: 'Premium_LRS' }, { name: 'lun', opts: ['--lun'], help: 'LUN.', type: 'int' }],
   longRunning: true,
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
@@ -478,7 +478,7 @@ register({
 register({
   path: 'vm disk detach',
   summary: 'Disconnects a data disk from a VM.',
-  args: [A.rg(), { name: 'vm_name', opts: ['--vm-name'], help: 'Name of the VM.', required: true }, A.name('Nombre del disco.')],
+  args: [A.rg(), { name: 'vm_name', opts: ['--vm-name'], help: 'Name of the VM.', required: true }, A.name('Disk name.')],
   run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
     const vm = findResource(resourceId(ctx.subscriptionId, rg.name, T_VM, a.vm_name));
@@ -499,7 +499,7 @@ register({
 register({
   path: 'vm user update',
   summary: 'Restores a VM user\'s password or SSH key.',
-  args: [A.rg(false), A.name('Nombre de la VM.', false), A.ids(), { name: 'username', opts: ['--username', '-u'], help: 'User.', required: true }, { name: 'password', opts: ['--password', '-p'], help: 'New password.' }, { name: 'ssh_key_value', opts: ['--ssh-key-value'], help: 'New public key SSH.' }],
+  args: [A.rg(false), A.name('Name of the VM.', false), A.ids(), { name: 'username', opts: ['--username', '-u'], help: 'User.', required: true }, { name: 'password', opts: ['--password', '-p'], help: 'New password.' }, { name: 'ssh_key_value', opts: ['--ssh-key-value'], help: 'New public key SSH.' }],
   run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
     authorize(ctx.principal, 'Microsoft.Compute/virtualMachines/extensions/write', vm.id);
@@ -517,7 +517,7 @@ register({
 register({
   path: 'vm auto-shutdown',
   summary: 'Schedule the daily automatic shutdown of a VM (cost savings).',
-  args: [A.rg(), A.name('Nombre de la VM.'), { name: 'time', opts: ['--time'], help: 'Time UTC in HHMM format, e.g. 1900.' }, { name: 'off', opts: ['--off'], help: 'Turn off the automatic shutdown.', type: 'bool' }, { name: 'email', opts: ['--email'], help: 'Notification mail.' }],
+  args: [A.rg(), A.name('Name of the VM.'), { name: 'time', opts: ['--time'], help: 'Time UTC in HHMM format, e.g. 1900.' }, { name: 'off', opts: ['--off'], help: 'Turn off the automatic shutdown.', type: 'bool' }, { name: 'email', opts: ['--email'], help: 'Notification mail.' }],
   run(a, ctx) {
     const vm = getRes(ctx, a, T_VM);
     if (!a.off && !/^\d{4}$/.test(a.time ?? '')) throw cliError('use error: --time HHMM | --off', undefined, true);
@@ -533,7 +533,7 @@ register({
 register({
   path: 'disk create',
   summary: 'Creates a managed disk.',
-  args: [A.rg(), A.name('Nombre del disco.'), A.location(), { name: 'size_gb', opts: ['--size-gb', '-z'], help: 'Size in GiB.', type: 'int', required: true }, A.sku('SKU del disco.', ['Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS', 'Premium_ZRS', 'StandardSSD_ZRS'], 'Premium_LRS'), A.tags()],
+  args: [A.rg(), A.name('Disk name.'), A.location(), { name: 'size_gb', opts: ['--size-gb', '-z'], help: 'Size in GiB.', type: 'int', required: true }, A.sku('Disk SKU.', ['Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS', 'Premium_ZRS', 'StandardSSD_ZRS'], 'Premium_LRS'), A.tags()],
   table: (d: any) => ({ Name: d.name, ResourceGroup: d.resourceGroup, Location: d.location, SizeGb: d.diskSizeGB, Sku: d.sku?.name, DiskState: d.diskState }),
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
@@ -553,14 +553,14 @@ register({
 register({
   path: 'disk show',
   summary: 'Shows a disk.',
-  args: [A.rg(false), A.name('Nombre del disco.', false), A.ids()],
+  args: [A.rg(false), A.name('Disk name.', false), A.ids()],
   run: (a, ctx) => flat(getRes(ctx, a, T_DISK)),
 });
 
 register({
   path: 'disk update',
   summary: 'Updates a disk (enlarge size or change SKU).',
-  args: [A.rg(false), A.name('Nombre del disco.', false), A.ids(), { name: 'size_gb', opts: ['--size-gb', '-z'], help: 'New size (only enlarge).', type: 'int' }, { name: 'sku', opts: ['--sku'], help: 'New SKU.' }],
+  args: [A.rg(false), A.name('Disk name.', false), A.ids(), { name: 'size_gb', opts: ['--size-gb', '-z'], help: 'New size (only enlarge).', type: 'int' }, { name: 'sku', opts: ['--sku'], help: 'New SKU.' }],
   async run(a, ctx) {
     const d = getRes(ctx, a, T_DISK);
     return flat(await putResource({ type: T_DISK, name: d.name, location: d.location, tags: d.tags, sku: a.sku ? { name: a.sku } : d.sku, properties: { ...d.properties, diskSizeGB: a.size_gb ?? d.properties.diskSizeGB } }, d.resourceGroup, op(ctx)));
@@ -570,7 +570,7 @@ register({
 register({
   path: 'disk delete',
   summary: 'Removes a disk.',
-  args: [A.rg(false), A.name('Nombre del disco.', false), A.ids(), A.yes(), A.noWait()],
+  args: [A.rg(false), A.name('Disk name.', false), A.ids(), A.yes(), A.noWait()],
   confirm: 'Are you sure you want to perform this operation?',
   longRunning: true,
   async run(a, ctx) {

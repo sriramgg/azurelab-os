@@ -1,3 +1,4 @@
+import { Routing, Balancing } from './Routing';
 // Blades de red: redes virtuales, NSG, IP públicas, interfaces de red y equilibradores de carga.
 import { useState } from 'react';
 import type { Resource } from '../../../engine/types';
@@ -329,7 +330,7 @@ function AddPeering({ vnet }: { vnet: Resource }) {
           onClick={() =>
             run(async () => {
               const ok = await portalAction('Add peering', a1, { subscription: vnet.subscriptionId, success: 'Peering created' });
-              if (ok && both && rv) await portalAction('Add remote peering', a2, { subscription: rv.subscriptionId, success: 'Remote peering created' });
+              if (ok && both && rv && !await portalAction('Add remote peering', a2, { subscription: rv.subscriptionId, success: 'Remote peering created' })) return;
               if (ok) closePane();
             })
           }
@@ -357,6 +358,7 @@ function VnetPeerings({ r }: { r: Resource }) {
           { key: 'n', title: 'Name', render: (x: any) => <b>{x.name}</b> },
           { key: 's', title: 'Status', render: (x: any) => <span className={`pill ${x.properties.peeringState === 'Connected' ? 'ok' : 'warn'}`}>{x.properties.peeringState}</span> },
           { key: 'r', title: 'Remote network', render: (x: any) => { const id = x.properties.remoteVirtualNetwork?.id; return id && findResource(id) ? <a href={resourceHref(id)}>{id.split('/').pop()}</a> : id?.split('/').pop(); } },
+          { key:'access',title:'Network access',render:(x:any)=>x.properties.allowVirtualNetworkAccess===false?'Blocked':'Allowed' },
           { key: 'f', title: 'Forwarded traffic', render: (x: any) => (x.properties.allowForwardedTraffic ? 'Allowed' : 'Blocked') },
         ]}
         empty="No peerings configured."
@@ -454,7 +456,10 @@ export const NETWORK_BLADES: Record<string, TypeBlade> = {
     },
     cli: (r) => [{ label: 'Effective security rules', cmd: `az network nic list-effective-nsg ${gn(r).join(' ')}` }],
   },
+  'microsoft.network/applicationgateways': {Overview: Routing},
+  'microsoft.cdn/profiles': {Overview: Routing},
   'microsoft.network/loadbalancers': {
+    sections: [{id:'traffic',label:'Traffic',icon:'network',group:'Configuration',Comp:Balancing}],
     Overview: ({ r }) => (
       <Props
         rows={[

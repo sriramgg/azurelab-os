@@ -12,21 +12,25 @@ import type { TypeBlade } from './shared';
 import { MetricsSection, Props } from './shared';
 
 const SAMPLES: { label: string; q: string }[] = [
-  { label: 'Last operations of the business register', q: 'AzureActivity\n| where TimeGenerated > ago(1d)\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller\n| order by TimeGenerated desc\n| take 20' },
+  { label: 'Recent activity', q: 'AzureActivity\n| where TimeGenerated > ago(1d)\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller\n| order by TimeGenerated desc\n| take 20' },
+  { label: 'Failed operations', q: 'AzureActivity\n| where ActivityStatusValue == "Failure"\n| project TimeGenerated, OperationNameValue, Caller, CorrelationId\n| take 50' },
+  { label: 'Kubernetes warnings', q: 'KubeEvents\n| where KubeEventType == "Warning"\n| project TimeGenerated, Namespace, Name, Reason, Message\n| order by TimeGenerated desc\n| take 50' },
+  { label: 'Container logs', q: 'ContainerLogV2\n| project TimeGenerated, PodNamespace, PodName, ContainerName, LogMessage\n| order by TimeGenerated desc\n| take 50' },
   { label: 'Operations per user', q: 'AzureActivity\n| summarize Operations = count() by Caller\n| order by Operations desc' },
   { label: 'HTTP errors from App Service', q: 'AppServiceHTTPLogs\n| where ScStatus >= 400\n| summarize count() by ScStatus, CsUriStem\n| order by count_ desc' },
   { label: 'CPU average per VM (Perf)', q: 'Perf\n| where CounterName == "% Processor Time"\n| summarize avg(CounterValue) by Computer, bin(TimeGenerated, 5m)\n| order by TimeGenerated desc' },
-  { label: 'Agent beat', q: 'Heartbeat\n| summarize LastHeartbeat = max(TimeGenerated) by Computer' },
-  { label: 'Access to Key Vault', q: 'AzureDiagnostics\n| where ResourceProvider == "MICROSOFT.KEYVAULT"\n| project TimeGenerated, OperationName, ResultSignature, CallerIPAddress, identity_claim_upn_s\n| take 50' },
+  { label: 'Agent heartbeat', q: 'Heartbeat\n| summarize LastHeartbeat = max(TimeGenerated) by Computer' },
+  { label: 'Access to Key Vault', q: 'AzureDiagnostics\n| where ResourceProvider == "MICROSOFT.KEYVAULT"\n| project TimeGenerated, OperationName, ResultType, CallerIPAddress, identity_claim_upn_s\n| take 50' },
 ];
 
 export function KqlEditor({ ws }: { ws: Resource }) {
   useCloud();
-  const [q, setQ] = useState(SAMPLES[0].q);
+  const [q, updateQuery] = useState(SAMPLES[0].q);
   const [res, setRes] = useState<KqlResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ms, setMs] = useState(0);
   const tables = useMemo(() => workspaceTables(ws, getState()), [ws.id, res]);
+  const setQ = (text:string) => { updateQuery(text); setRes(null); setErr(null); };
   const run = () => {
     const t0 = performance.now();
     try {
@@ -57,7 +61,7 @@ export function KqlEditor({ ws }: { ws: Resource }) {
         </div>
         {SAMPLES.map((s) => (
           <div key={s.label} className="small" style={{ padding: '3px 0' }}>
-            <a onClick={() => setQ(s.q)}>{s.label}</a>
+            <a data-query={s.label} onClick={() => setQ(s.q)}>{s.label}</a>
           </div>
         ))}
       </div>
@@ -65,6 +69,7 @@ export function KqlEditor({ ws }: { ws: Resource }) {
         <textarea
           className="textarea"
           rows={8}
+          aria-label="Log query"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -78,7 +83,7 @@ export function KqlEditor({ ws }: { ws: Resource }) {
           <button className="btn primary" onClick={run}>
             ▶ Run
           </button>
-          <span className="muted small">Shift+Intro to execute · {res ? `${res.rows.length} results · ${ms} ms` : ''}</span>
+          <span className="muted small">Shift+Enter to run · {res ? `${res.rows.length} results · ${ms} ms` : ''}</span>
         </div>
         {err ? <Callout kind="bad" title="The query is invalid">{err}</Callout> : null}
         {res ? (

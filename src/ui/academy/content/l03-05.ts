@@ -39,7 +39,7 @@ export const LEVEL3: Level = {
 
 ## The name is global
 
-The name is part of the URL (\`https://<nombre>.blob.core.windows.net\`), so it must be ** unique throughout Azure**: 3-24 characters, only **minuscules and numbers**. A common trick: prefix + initials + number, e.g. \`stweb{{user}}01\`.
+The name is part of the URL (\`https://<name>.blob.core.windows.net\`), so it must be **globally unique**: 3-24 characters, only **lowercase letters and numbers**. A common trick: prefix + initials + number, e.g. \`stweb{{user}}01\`.
 
 ## Performance and redundancy
 
@@ -56,7 +56,7 @@ The name is part of the URL (\`https://<nombre>.blob.core.windows.net\`), so it 
 More redundancy = more availability and more cost. For a lab, LRS; for critical data, ZRS/GRS.
 
 \`\`\`bash
-az storage account create -n <nombre> -g rg-nivel3 -l westeurope --sku Standard_LRS --kind StorageV2
+az storage account create -n <name> -g rg-nivel3 -l westeurope --sku Standard_LRS --kind StorageV2
 \`\`\``,
     },
     {
@@ -148,7 +148,7 @@ When everyone uses Entra ID, you can **disable access with key** (\`--allow-shar
       scenario: 'The marketing department needs a campaign page for tomorrow. It is static HTML: you don’t need any VM. In `~/samples/web-estatica` you have the website.',
       steps: [
         { id: 'rg', title: 'Creates the rg-nivel3 Resource Group', check: (c) => rgCheck(c, 'rg-nivel3') },
-        { id: 'st', title: 'Create a StorageV2 (Standard_LRS) storage account in rg-nivel3', detail: 'Choose a unique name (minuscules and numbers), for example `stweb{{user}}01`.', check: (c) => { const st = c.storage('rg-nivel3'); if (!st) return 'There is no storage account in rg-nivel3.'; return st.kind === 'StorageV2' ? true : 'The account must be of type StorageV2.'; } },
+        { id: 'st', title: 'Create a StorageV2 (Standard_LRS) storage account in rg-nivel3', detail: 'Choose a unique name (lowercase letters and numbers), for example `stweb{{user}}01`.', check: (c) => { const st = c.storage('rg-nivel3'); if (!st) return 'There is no storage account in rg-nivel3.'; return st.kind === 'StorageV2' ? true : 'The account must be of type StorageV2.'; } },
         { id: 'static', title: 'Enables static website with index.html as index document', check: (c) => (c.storage('rg-nivel3')?.data?.staticWebsite?.enabled ? true : 'The static website is not enabled.') },
         { id: 'upload', title: 'Upload the ~/samples/web-estatica files to the $web container', detail: '```bash\naz storage blob upload-batch --account-name <cuenta> -s ~/samples/web-estatica -d \'$web\' --auth-mode key\n```', check: (c) => { const st = c.storage('rg-nivel3'); return st && containers(st)['$web']?.blobs?.['index.html'] ? true : 'There is no index.html in the $web container.'; } },
         { id: 'http', title: 'Check that the website responds (navigator or curl)', detail: 'The URL is in the account → **Static website** → *Main connection point*. From Cloud Shell: `curl https://<cuenta>.z6.web.core.windows.net`', check: (c) => { const st = c.storage('rg-nivel3'); return st && c.httpOk(st.properties.primaryEndpoints?.web) ? true : 'The website is still not responding with HTTP 200.'; } },
@@ -545,18 +545,18 @@ curl http://$(az vm show -d -g rg-nivel5 -n vm-web --query publicIps -o tsv)
     {
       id: 'e5-ssh',
       title: 'Connect over SSH and customise the website',
-      summary: 'Connect to the VM, edit the nginx page with sweat and check it out.',
+      summary: 'Connect to the VM, edit the nginx page using sudo and verify the result.',
       difficulty: 'Media',
       minutes: 10,
       scenario: 'The client wants to see its own home page instead of the nginx page. Enter the server and change it.',
       steps: [
         { id: 'ssh', title: 'Connect by SSH to vm-web from Cloud Shell', detail: '```bash\nssh azureuser@$(az vm show -d -g rg-nivel5 -n vm-web --query publicIps -o tsv)\n```', check: (c) => c.ran(/^ssh\b.*@/, { source: ['shell', 'typed'] }) || c.tried(/^ssh\b/) || 'Usa ssh azureuser@<IP>.' },
-        { id: 'edit', title: 'Inside the VM, type your own /var/www/html/index.html (containing "Azure Lab")', detail: 'You need root permissions:\n\n```bash\necho "<h1>Hola desde Azure Lab</h1>" | sudo tee /var/www/html/index.html\n```', check: (c) => { const vm = c.vm('rg-nivel5', 'vm-web'); const ip = vm && vmIp(c, vm); return ip && c.httpOk(`http://${ip}`, /Azure Lab/i) ? true : 'The VM page does not yet contain "Azure Lab".'; } },
+        { id: 'edit', title: 'Inside the VM, type your own /var/www/html/index.html (containing "Azure Lab")', detail: 'You need root permissions:\n\n```bash\necho "<h1>Hello from Azure Lab</h1>" | sudo tee /var/www/html/index.html\n```', check: (c) => { const vm = c.vm('rg-nivel5', 'vm-web'); const ip = vm && vmIp(c, vm); return ip && c.httpOk(`http://${ip}`, /Azure Lab/i) ? true : 'The VM page does not yet contain "Azure Lab".'; } },
         { id: 'exit', title: 'Exit SSH session with exit', check: (c) => c.cmds(['typed']).some((x) => /^\s*(exit|logout)\s*$/.test(x.cmd)) || 'Write exit to return to Cloud Shell.' },
       ],
       solution: `\`\`\`bash
 ssh azureuser@$(az vm show -d -g rg-nivel5 -n vm-web --query publicIps -o tsv)
-echo "<h1>Hola desde Azure Lab</h1>" | sudo tee /var/www/html/index.html
+echo "<h1>Hello from Azure Lab</h1>" | sudo tee /var/www/html/index.html
 exit
 curl http://$(az vm show -d -g rg-nivel5 -n vm-web --query publicIps -o tsv)
 \`\`\``,

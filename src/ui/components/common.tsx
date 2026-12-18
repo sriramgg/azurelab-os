@@ -344,12 +344,12 @@ function highlightJson(json: string): ReactNode[] {
   return out;
 }
 
-export function copyText(text: string) {
+export async function copyText(text: string) {
   try {
-    void navigator.clipboard?.writeText(text);
-    toast('Copy on clipboard', 'success');
+    await navigator.clipboard.writeText(text);
+    toast('Copied to clipboard', 'success');
   } catch {
-    toast('Could not close temporary folder: %s', 'error');
+    toast('Could not copy to the clipboard', 'error');
   }
 }
 

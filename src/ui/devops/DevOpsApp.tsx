@@ -415,7 +415,7 @@ function FilesView({ p, repo }: { p: DevOpsProject; repo: DevOpsRepo }) {
             ))}
         </span>
         <span className="spacer" />
-        <button className="btn" onClick={() => setEditing({ path: prefix + 'nuevo-fichero.txt', text: '', isNew: true })}>
+        <button className="btn" onClick={() => setEditing({ path: prefix + 'new-file.txt', text: '', isNew: true })}>
           + New File
         </button>
       </div>
@@ -1410,7 +1410,7 @@ function LogViewer({ job }: { job: RunJob }) {
           return (
             <div key={i} className={`ln ${cls}`}>
               <span className="n">{i + 1}</span>
-              <span>{l.replace(/^##\[(section|command|error|warning)\]/, (m, k) => (k === 'error' ? 'Error: ' : k === 'warning' ? 'Advertencia: ' : k === 'command' ? '' : ''))}</span>
+              <span>{l.replace(/^##\[(section|command|error|warning)\]/, (m, k) => (k === 'error' ? 'Error: ' : k === 'warning' ? 'Warning: ' : k === 'command' ? '' : ''))}</span>
             </div>
           );
         })}

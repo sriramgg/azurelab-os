@@ -37,7 +37,7 @@ export function upsertSubnet(vnetId: string, input: { name: string; addressPrefi
   let nsgRef = prev?.properties.networkSecurityGroup;
   if (input.nsgId === null || input.nsgId === '') nsgRef = undefined;
   else if (input.nsgId) {
-    const nsg = s.resources.find((r) => ciEq(r.type, 'Microsoft.Network/networkSecurityGroups') && (ciEq(r.id, input.nsgId!) || (ciEq(r.name, input.nsgId!) && ciEq(r.resourceGroup, vnet.resourceGroup))));
+    const nsg = s.resources.find((r) => ciEq(r.type, 'Microsoft.Network/networkSecurityGroups') && (ciEq(r.id, input.nsgId!) || (ciEq(r.name, input.nsgId!) && ciEq(r.subscriptionId, vnet.subscriptionId) && ciEq(r.resourceGroup, vnet.resourceGroup))));
     if (!nsg) throw new ArmError('NotFound', `Network security group '${input.nsgId}' was not found.`, 404);
     if (!ciEq(nsg.location, vnet.location)) throw new ArmError('InvalidResourceReference', `Network security group ${nsg.id} is in location ${nsg.location} but the virtual network is in ${vnet.location}. The NSG must be in the same region.`);
     nsgRef = { id: nsg.id };
@@ -92,7 +92,7 @@ export function upsertNsgRule(nsgId: string, raw: any, principal: PrincipalRef |
   const next = [...rules, rule];
   validateRuleSet(next);
   nsg.properties.securityRules = next;
-  logActivity({ operationNameValue: 'Microsoft.Network/networkSecurityGroups/securityRules/write', operationName: `Create or update safety rule ${rule.name}`, status: 'Succeeded', resourceId: rule.id, subscriptionId: nsg.subscriptionId, caller: principal?.name });
+  logActivity({ operationNameValue: 'Microsoft.Network/networkSecurityGroups/securityRules/write', operationName: `Create or update security rule ${rule.name}`, status: 'Succeeded', resourceId: rule.id, subscriptionId: nsg.subscriptionId, caller: principal?.name });
   changed();
   return rule;
 }
@@ -112,17 +112,23 @@ export function deleteNsgRule(nsgId: string, name: string, principal: PrincipalR
 export function createPeering(vnetId: string, name: string, remoteVnetId: string, opts: { allowVnetAccess?: boolean; allowForwardedTraffic?: boolean; allowGatewayTransit?: boolean; useRemoteGateways?: boolean }, principal: PrincipalRef | null) {
   const s = getState();
   const vnet = getVnet(vnetId);
-  const remote = s.resources.find((r) => ciEq(r.type, 'Microsoft.Network/virtualNetworks') && (ciEq(r.id, remoteVnetId) || (ciEq(r.name, remoteVnetId) && ciEq(r.resourceGroup, vnet.resourceGroup))));
-  if (!remote) throw new ArmError('NotFound', `Remote virtual network '${remoteVnetId}' was not found.`, 404, 'Usa el nombre (si está en el mismo grupo de recursos) o el ID completo de la red remota.');
+  const remote = s.resources.find((r) => ciEq(r.type, 'Microsoft.Network/virtualNetworks') && (ciEq(r.id, remoteVnetId) || (ciEq(r.name, remoteVnetId) && ciEq(r.subscriptionId, vnet.subscriptionId) && ciEq(r.resourceGroup, vnet.resourceGroup))));
+  if (!remote) throw new ArmError('NotFound', `Remote virtual network '${remoteVnetId}' was not found.`, 404, 'Use the name for a network in the same resource group, or enter its full resource ID.');
   authorize(principal, 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write', `${vnet.id}/virtualNetworkPeerings/${name}`);
   checkLocks(vnet.id, 'write', s);
   if (remote.id === vnet.id) throw new ArmError('InvalidPeering', 'A virtual network cannot be peered with itself.');
   for (const a of vnet.properties.addressSpace.addressPrefixes) {
     for (const b of remote.properties.addressSpace.addressPrefixes) {
       if (cidrOverlap(a, b)) {
-        throw new ArmError('VnetAddressSpacesOverlap', `Cannot create or update peering ${name}. Virtual networks ${vnet.id} and ${remote.id} cannot be peered because their address spaces overlap. Overlapping address prefixes: ${a}, ${b}`, 400, 'Los espacios de direcciones de las redes emparejadas no pueden solaparse: planifica rangos distintos (p. ej. 10.1.0.0/16 y 10.2.0.0/16).');
+        throw new ArmError('VnetAddressSpacesOverlap', `Cannot create or update peering ${name}. Virtual networks ${vnet.id} and ${remote.id} cannot be peered because their address spaces overlap. Overlapping address prefixes: ${a}, ${b}`, 400, 'Use separate address ranges such as 10.1.0.0/16 and 10.2.0.0/16.');
       }
     }
+  }
+  for (const link of vnet.properties.virtualNetworkPeerings ?? []) {
+    const sameName = ciEq(link.name, name);
+    const sameRemote = ciEq(link.properties.remoteVirtualNetwork?.id, remote.id);
+    if (sameName !== sameRemote) throw new ArmError('InvalidPeering',
+      sameName ? 'This peering name points to another network.' : 'A peering already exists for this remote network.');
   }
   const peerings: any[] = [...(vnet.properties.virtualNetworkPeerings ?? [])].filter((p) => !ciEq(p.name, name));
   const back = (remote.properties.virtualNetworkPeerings ?? []).find((p: any) => ciEq(p.properties.remoteVirtualNetwork?.id, vnet.id));
@@ -162,6 +168,7 @@ export function deletePeering(vnetId: string, name: string, principal: Principal
   const remote = findResource(p.properties.remoteVirtualNetwork.id);
   const back = remote?.properties.virtualNetworkPeerings?.find((x: any) => ciEq(x.properties.remoteVirtualNetwork?.id, vnet.id));
   if (back) back.properties.peeringState = 'Disconnected';
+  logActivity({operationNameValue:'Microsoft.Network/virtualNetworks/virtualNetworkPeerings/delete',operationName:'Delete peering '+name,status:'Succeeded',resourceId:p.id,subscriptionId:vnet.subscriptionId,caller:principal?.name});
   changed();
 }
 
@@ -172,8 +179,9 @@ export function setNicNsg(nicId: string, nsgId: string | null, principal: Princi
   authorize(principal, 'Microsoft.Network/networkInterfaces/write', nic.id);
   checkLocks(nic.id, 'write', s);
   if (nsgId) {
-    const nsg = s.resources.find((r) => ciEq(r.type, 'Microsoft.Network/networkSecurityGroups') && (ciEq(r.id, nsgId) || (ciEq(r.name, nsgId) && ciEq(r.resourceGroup, nic.resourceGroup))));
+    const nsg = s.resources.find((r) => ciEq(r.type, 'Microsoft.Network/networkSecurityGroups') && (ciEq(r.id, nsgId) || (ciEq(r.name, nsgId) && ciEq(r.subscriptionId, nic.subscriptionId) && ciEq(r.resourceGroup, nic.resourceGroup))));
     if (!nsg) throw new ArmError('NotFound', `Network security group '${nsgId}' not found.`, 404);
+    if (!ciEq(nic.location, nsg.location)) throw new ArmError('InvalidResourceReference','The NIC and NSG must be in the same region.');
     nic.properties.networkSecurityGroup = { id: nsg.id };
   } else nic.properties.networkSecurityGroup = undefined;
   changed();

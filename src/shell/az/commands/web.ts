@@ -1,4 +1,5 @@
 // az appservice plan / webapp / functionapp.
+import { resolveImage } from '../../../engine/services/kube';
 import { register, group, A, cliError, type Args, type AzCtx, type AzArg } from '../framework';
 import { getState, changed } from '../../../engine/store';
 import { ArmError } from '../../../engine/errors';
@@ -50,7 +51,7 @@ function planId(ctx: AzCtx, plan: string, rg: string): string {
   if (own) return own.id;
   const any = getState().resources.find((r) => ciEq(r.type, T_PLAN) && ciEq(r.name, plan) && r.subscriptionId === ctx.subscriptionId);
   if (any) return any.id;
-  throw new ArmError('ServerFarmNotFound', `The plan '${plan}' doesn't exist in the resource group '${rg}'.`, 404, 'Crea primero el plan: az appservice plan create -g <grupo> -n <plan> --sku B1 --is-linux');
+  throw new ArmError('ServerFarmNotFound', `The plan '${plan}' doesn't exist in the resource group '${rg}'.`, 404, 'Create the plan first: az appservice plan create -g <group> -n <plan> --sku B1 --is-linux');
 }
 
 /** Resuelve la app (o una de sus ranuras con --slot). */
@@ -63,7 +64,7 @@ function siteArg(ctx: AzCtx, a: Args, type = T_SITE) {
 }
 
 const slotArg: AzArg = { name: 'slot', opts: ['--slot', '-s'], help: 'Slot name (default, production).' };
-const siteArgs: AzArg[] = [A.rg(false), A.name('Nombre de la aplicación web.', false), A.ids()];
+const siteArgs: AzArg[] = [A.rg(false), A.name('Name of the web application.', false), A.ids()];
 
 // ---------------------------------------------------------------- plan
 
@@ -72,9 +73,9 @@ register({
   summary: 'Create a App Service plan.',
   args: [
     A.rg(),
-    A.name('Nombre del plan.'),
+    A.name('Plan name.'),
     A.location(),
-    A.sku('Plan de tarifa.', APP_SERVICE_SKUS.map((s) => s.name), 'B1'),
+    A.sku('Pricing tier.', APP_SERVICE_SKUS.map((s) => s.name), 'B1'),
     { name: 'is_linux', opts: ['--is-linux'], help: 'Linux plan (default, Windows).', type: 'bool' },
     { name: 'number_of_workers', opts: ['--number-of-workers'], help: 'Number of instances.', type: 'int' },
     { name: 'per_site_scaling', opts: ['--per-site-scaling'], help: 'Scaled by application.', type: 'bool' },
@@ -102,7 +103,7 @@ register({
 register({
   path: 'appservice plan show',
   summary: 'Shows a App Service plan.',
-  args: [A.rg(false), A.name('Nombre del plan.', false), A.ids()],
+  args: [A.rg(false), A.name('Plan name.', false), A.ids()],
   table: planTable,
   run: (a, ctx) => flat(getRes(ctx, a, T_PLAN)),
 });
@@ -110,7 +111,7 @@ register({
 register({
   path: 'appservice plan update',
   summary: 'Scale a plan: vertically (--sku) or horizontally (--number-of-workers).',
-  args: [A.rg(false), A.name('Nombre del plan.', false), A.ids(), { name: 'sku', opts: ['--sku'], help: 'New tariff plan (vertical scaling).' }, { name: 'number_of_workers', opts: ['--number-of-workers'], help: 'Number of instances (horizontal scaling).', type: 'int' }, A.tags()],
+  args: [A.rg(false), A.name('Plan name.', false), A.ids(), { name: 'sku', opts: ['--sku'], help: 'New tariff plan (vertical scaling).' }, { name: 'number_of_workers', opts: ['--number-of-workers'], help: 'Number of instances (horizontal scaling).', type: 'int' }, A.tags()],
   examples: [{ title: 'Scale to S1 with 2 instances.', cmd: 'az appservice plan update -g rg-lab -n asp-lab --sku S1 --number-of-workers 2' }],
   table: planTable,
   async run(a, ctx) {
@@ -123,7 +124,7 @@ register({
 register({
   path: 'appservice plan delete',
   summary: 'Remove a App Service plan.',
-  args: [A.rg(false), A.name('Nombre del plan.', false), A.ids(), A.yes()],
+  args: [A.rg(false), A.name('Plan name.', false), A.ids(), A.yes()],
   confirm: 'Are you sure you want to delete the app service plan?',
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_PLAN).id, op(ctx));
@@ -138,7 +139,7 @@ register({
   summary: 'Creates a web application in an existing plan.',
   args: [
     A.rg(),
-    A.name('Nombre de la app: será <nombre>.azurewebsites.net, único en todo Azure.'),
+    A.name('App name: will be <name>.azurewebsites.net, unique in all Azure.'),
     { name: 'plan', opts: ['--plan', '-p'], help: 'Name or ID of the App Service plan.', required: true },
     { name: 'runtime', opts: ['--runtime', '-r'], help: 'Runtime pile, e.g. "NODE:20-lts", "PYTHON:3.12", "DOTNETCORE:8.0". See `az webapp list-runtimes`.' },
     { name: 'container_image', opts: ['--container-image-name', '--deployment-container-image-name', '-i'], help: 'Image of container (e.g. miacr.azurecr.io/app:v1).' },
@@ -160,7 +161,7 @@ register({
     if (a.container_image) fx = `DOCKER|${a.container_image}`;
     else if (a.runtime) {
       const rt = findRuntime(a.runtime);
-      if (!rt) throw cliError(`Linux Runtime '${a.runtime}' is not supported. Run 'az webapp list-runtimes --os-type linux' to cross check`, 'Formato: "NODE:20-lts", "PYTHON:3.12"...');
+      if (!rt) throw cliError(`Linux Runtime '${a.runtime}' is not supported. Run 'az webapp list-runtimes --os-type linux' to cross check`, 'Format: "NODE:20-lts", "PYTHON:3.12"...');
       if ((rt.os === 'linux') !== !!plan.properties.reserved) throw cliError(`The runtime '${a.runtime}' is not supported on a ${plan.properties.reserved ? 'Linux' : 'Windows'} plan.`);
       fx = rt.fx;
     } else if (plan.properties.reserved) ctx.warn('--runtime not indicated: the app is created without runtime stack (as in the actual CLI, you will have to configure it later with "az webapp config set --linux-fx-version").');
@@ -181,7 +182,6 @@ register({
     );
     if (a.assign_identity && a.role && a.scope && site.identity?.principalId) createRoleAssignment({ assignee: site.identity.principalId, role: a.role, scope: a.scope }, ctx.principal);
     if (a.container_image) {
-      const { resolveImage } = await import('../../../engine/services/kube');
       const r = resolveImage(a.container_image, site.identity?.principalId ? { type: 'ServicePrincipal', objectId: site.identity.principalId, name: '', displayName: site.name } : null, getState());
       if (r.ok) site.data!.content = { files: r.pkg!.files, version: 1, deployedAt: nowIso(), by: 'container', kind: 'container', publicImage: r.pkg!.publicImage };
       else site.data!.logs = [...(site.data!.logs ?? []), `${nowIso()}  ERROR - Pull image failed: ${r.message}`];
@@ -232,7 +232,7 @@ register({
   },
 });
 
-for (const [verb, state, summary] of [['start', 'Running', 'Inicia una aplicación web.'], ['stop', 'Stopped', 'Detiene una aplicación web.'], ['restart', 'Restart', 'Reinicia una aplicación web.']] as const) {
+for (const [verb, state, summary] of [['start', 'Running', 'Start a web application.'], ['stop', 'Stopped', 'Stop a web app.'], ['restart', 'Restart', 'Restart a web application.']] as const) {
   register({
     path: `webapp ${verb}`,
     summary,
@@ -252,7 +252,7 @@ register({
     const site = siteArg(ctx, a);
     const url = `https://${site.properties.defaultHostName}`;
     ctx.sess.ui.openUrl?.(url);
-    ctx.io.err(`Abriendo ${url} en el navegador simulado...\n`);
+    ctx.io.err(`Opening ${url} in simulated browser...\n`);
     return undefined;
   },
 });
@@ -272,7 +272,7 @@ register({
 register({
   path: 'webapp config appsettings set',
   summary: 'Sets the application settings (environment variables). The app is restarted.',
-  args: [...siteArgs, slotArg, { name: 'settings', opts: ['--settings'], help: 'CLAVE=VALOR pairs separated by spaces.', type: 'kv' }, { name: 'slot_settings', opts: ['--slot-settings'], help: 'CLAVE=VALOR pairs "sticky" (not swapped in a swap).', type: 'kv' }],
+  args: [...siteArgs, slotArg, { name: 'settings', opts: ['--settings'], help: 'KEY=VALUE pairs separated by spaces.', type: 'kv' }, { name: 'slot_settings', opts: ['--slot-settings'], help: 'Sticky settings in KEY=VALUE format. These stay with the slot.', type: 'kv' }],
   examples: [
     { title: 'Define environment variables.', cmd: 'az webapp config appsettings set -g rg-lab -n app-lab --settings GREETING="Hola" APP_ENV=prod' },
     { title: 'Reference to a Key Vault secret.', cmd: 'az webapp config appsettings set -g rg-lab -n app-lab --settings DB_PASSWORD="@Microsoft.KeyVault(SecretUri=https://kv-lab.vault.azure.net/secrets/db-password/)"' },
@@ -307,7 +307,7 @@ register({
 register({
   path: 'webapp config connection-string set',
   summary: 'Sets connection chains.',
-  args: [...siteArgs, slotArg, { name: 'connection_string_type', opts: ['--connection-string-type', '-t'], help: 'Guy.', choices: ['SQLAzure', 'SQLServer', 'MySql', 'PostgreSQL', 'Custom', 'RedisCache', 'DocDb', 'ServiceBus', 'EventHub', 'ApiHub', 'NotificationHub'], required: true }, { name: 'settings', opts: ['--settings'], help: 'Pairs NOMBRE=CADENA.', type: 'kv', required: true }],
+  args: [...siteArgs, slotArg, { name: 'connection_string_type', opts: ['--connection-string-type', '-t'], help: 'Guy.', choices: ['SQLAzure', 'SQLServer', 'MySql', 'PostgreSQL', 'Custom', 'RedisCache', 'DocDb', 'ServiceBus', 'EventHub', 'ApiHub', 'NotificationHub'], required: true }, { name: 'settings', opts: ['--settings'], help: 'Pairs in NAME=STRING format.', type: 'kv', required: true }],
   run(a, ctx) {
     const site = siteArg(ctx, a);
     patchResource(site.id, (r) => {
@@ -419,7 +419,7 @@ register({
 function warnRiskyPackage(ctx: AzCtx, files: Record<string, string>) {
   const risky = riskyFiles(Object.keys(files)).filter((x) => x.kind === 'secreto');
   if (!risky.length) return;
-  hint(ctx.io, `El paquete incluía ${risky.map((x) => `${x.path} (${x.why})`).join(', ')}. App Service no filtra nada: ahora está en /home/site/wwwroot. Excluye esos ficheros del zip (zip -r app.zip . -x ".env"), revisa el paquete con unzip -l y pon la configuración en App Settings o Key Vault. Guía completa: Academia → Guía de ficheros.`);
+  hint(ctx.io, `The package contained ${risky.map((x) => `${x.path} (${x.why})`).join(', ')}. These files were deployed to /home/site/wwwroot. Exclude them from the archive, inspect it with unzip -l and use App Settings or Key Vault for configuration.`);
 }
 
 register({
@@ -651,7 +651,7 @@ register({
   summary: 'Creates a function application.',
   args: [
     A.rg(),
-    A.name('Nombre de la aplicación de funciones (único en Azure).'),
+    A.name('Name of the function application (only in Azure).'),
     { name: 'storage_account', opts: ['--storage-account', '-s'], help: 'Storage account (mandatory for Functions).', required: true },
     { name: 'consumption_plan_location', opts: ['--consumption-plan-location', '-c'], help: 'Region of the consumption plan (it is created automatically).' },
     { name: 'flexconsumption_location', opts: ['--flexconsumption-location'], help: 'Flex Consumption plan region.' },
@@ -669,7 +669,7 @@ register({
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
     const st = getState().resources.find((r) => ciEq(r.type, 'Microsoft.Storage/storageAccounts') && ciEq(r.name, a.storage_account) && r.subscriptionId === ctx.subscriptionId);
-    if (!st) throw new ArmError('ResourceNotFound', `Storage account '${a.storage_account}' not found.`, 404, 'Azure Functions necesita una cuenta de almacenamiento: créala antes con az storage account create.');
+    if (!st) throw new ArmError('ResourceNotFound', `Storage account '${a.storage_account}' not found.`, 404, 'Azure Functions needs a storage account: create it before with az storage account create.');
     let pid: string;
     const loc = a.consumption_plan_location ?? a.flexconsumption_location;
     if (a.plan) pid = planId(ctx, a.plan, rg.name);
@@ -742,7 +742,7 @@ register({
 register({
   path: 'functionapp config appsettings set',
   summary: 'Sets the function application settings.',
-  args: [...siteArgs, { name: 'settings', opts: ['--settings'], help: 'Pares CLAVE=VALOR.', type: 'kv', required: true }],
+  args: [...siteArgs, { name: 'settings', opts: ['--settings'], help: 'Pairs in KEY=VALUE format.', type: 'kv', required: true }],
   run(a, ctx) {
     return setAppSettings(getRes(ctx, a, T_SITE).id, a.settings, {}, ctx.principal);
   },

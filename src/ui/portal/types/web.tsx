@@ -170,7 +170,7 @@ function AppSettings({ r }: { r: Resource }) {
   return (
     <>
       <p>
-        The configuration of the application is exposed to your code as <b>environment variables</b> (in Node: <code>process.env.NOMBRE</code>For secrets, use references to Key Vault: <code>@Microsoft.KeyVault(SecretUri=https://kv.vault.azure.net/secrets/clave/)</code> with a managed identity.
+        The configuration of the application is exposed to your code as <b>environment variables</b> (in Node: <code>process.env.NAME</code>For secrets, use references to Key Vault: <code>@Microsoft.KeyVault(SecretUri=https://kv.vault.azure.net/secrets/key/)</code> with a managed identity.
       </p>
       <div className="btn-row" style={{ marginBottom: 10 }}>
         <button className="btn small" onClick={() => setShow(!show)}>

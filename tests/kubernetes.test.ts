@@ -5,7 +5,7 @@ import type { Resource } from '../src/engine/types';
 import {
   applyObject, createDeployment, deleteObject, deploymentPods, exposeDeployment, ingressHttp,
   kubeOf, probeService, refreshKube, rolloutUndo, scaleDeployment, serviceEndpoints, serviceHttp,
-  setImage, syncNodes, type KubeState,
+  setImage, syncNodes, readyPod, updateChecks, autoscale, type KubeState,
 } from '../src/engine/services/kube';
 
 let cluster: Resource;
@@ -158,5 +158,44 @@ describe('Kubernetes routing', () => {
       state.resources=resources;
       state.resourceGroups=groups;
     }
+  });
+});
+
+describe('AKS autoscaling and probe failures',()=>{
+  it('scales with load, enforces bounds and respects manual shutdown',()=>{
+    const d=k.deployments[0];
+    const load=(value:number)=>{
+      autoscale(cluster,d,1,5,60,value);
+      advance();
+      return deploymentPods(k,d,true).filter(readyPod).length;
+    };
+    expect(load(240)).toBe(4);
+    expect(load(900)).toBe(5);
+    expect(load(0)).toBe(1);
+    expect(()=>autoscale(cluster,d,6,5,60,50)).toThrow();
+    scaleDeployment(cluster,'web',0,'default');
+    expect(load(240)).toBe(0);
+  });
+  it('keeps healthy pods serving during a failed rollout and restarts after three failures',()=>{
+    const d=k.deployments[0];
+    updateChecks(cluster,d,80,'/missing','/');
+    advance();
+    expect(deploymentPods(k,d,true).filter(readyPod)).toHaveLength(0);
+    expect(deploymentPods(k,d).filter(readyPod)).toHaveLength(1);
+    updateChecks(cluster,d,80,'/','/bad');
+    advance();
+    const p=deploymentPods(k,d,true)[0];
+    expect(readyPod(p)).toBe(true);
+    expect(p.checks?.liveness?.failures).toBe(1);
+    for(let i=0;i<2;i++) {
+      p.checks!.liveness!.next=0;
+      refreshKube(cluster);
+    }
+    expect(p.restarts).toBe(1);
+    expect(readyPod(p)).toBe(false);
+    expect(()=>updateChecks(cluster,d,80,'relative','/')).toThrow();
+    updateChecks(cluster,d,80,'/','/');
+    advance();
+    expect(deploymentPods(k,d,true).filter(readyPod)).toHaveLength(1);
   });
 });

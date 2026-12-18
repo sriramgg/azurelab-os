@@ -37,7 +37,7 @@ const serverOpt = { name: 'server', opts: ['--server', '-s'], help: 'Server name
 register({
   path: 'sql server create',
   summary: 'Creates an Azure SQL logical server.',
-  args: [A.rg(), A.name('Nombre del servidor (será <nombre>.database.windows.net).'), A.location(), { name: 'admin_user', opts: ['--admin-user', '-u'], help: 'Admin user (cannot be admin, sa, root...).' }, { name: 'admin_password', opts: ['--admin-password', '-p'], help: 'Admin password (8-128 characters, 3 categories).' }, { name: 'enable_public_network', opts: ['--enable-public-network', '-e'], help: 'Public network access.', type: 'bool' }, { name: 'minimal_tls_version', opts: ['--minimal-tls-version'], help: 'Minimum TLS.', choices: ['1.0', '1.1', '1.2', '1.3'] }, { name: 'enable_ad_only_auth', opts: ['--enable-ad-only-auth'], help: 'Log in ID authentication only.', type: 'bool' }, A.tags()],
+  args: [A.rg(), A.name('Server name (<name>.database.windows.net).'), A.location(), { name: 'admin_user', opts: ['--admin-user', '-u'], help: 'Admin user (cannot be admin, sa, root...).' }, { name: 'admin_password', opts: ['--admin-password', '-p'], help: 'Admin password (8-128 characters, 3 categories).' }, { name: 'enable_public_network', opts: ['--enable-public-network', '-e'], help: 'Public network access.', type: 'bool' }, { name: 'minimal_tls_version', opts: ['--minimal-tls-version'], help: 'Minimum TLS.', choices: ['1.0', '1.1', '1.2', '1.3'] }, { name: 'enable_ad_only_auth', opts: ['--enable-ad-only-auth'], help: 'Log in ID authentication only.', type: 'bool' }, A.tags()],
   examples: [{ title: 'Create a server.', cmd: 'az sql server create -g rg-lab -n sql-lab-ana -l westeurope -u sqladmin -p "Str0ng-P@ss-2026"' }],
   table: (s: any) => ({ Name: s.name, ResourceGroup: s.resourceGroup, Location: s.location, FullyQualifiedDomainName: s.fullyQualifiedDomainName, State: s.state }),
   longRunning: true,
@@ -61,14 +61,14 @@ register({
 register({
   path: 'sql server show',
   summary: 'Displays a SQL server.',
-  args: [A.rg(false), A.name('Nombre del servidor.', false), A.ids()],
+  args: [A.rg(false), A.name('Server name.', false), A.ids()],
   run: (a, ctx) => flat(getRes(ctx, a, T_SQL)),
 });
 
 register({
   path: 'sql server update',
   summary: 'Updates a server (password, public access, TLS).',
-  args: [A.rg(false), A.name('Nombre del servidor.', false), A.ids(), { name: 'admin_password', opts: ['--admin-password', '-p'], help: 'New password.' }, { name: 'enable_public_network', opts: ['--enable-public-network', '-e'], help: 'Public network access.', type: 'bool' }, { name: 'minimal_tls_version', opts: ['--minimal-tls-version'], help: 'Minimum TLS.' }],
+  args: [A.rg(false), A.name('Server name.', false), A.ids(), { name: 'admin_password', opts: ['--admin-password', '-p'], help: 'New password.' }, { name: 'enable_public_network', opts: ['--enable-public-network', '-e'], help: 'Public network access.', type: 'bool' }, { name: 'minimal_tls_version', opts: ['--minimal-tls-version'], help: 'Minimum TLS.' }],
   async run(a, ctx) {
     const s = getRes(ctx, a, T_SQL);
     const r = await putResource({ type: T_SQL, name: s.name, location: s.location, tags: s.tags, properties: { ...s.properties, administratorLoginPassword: a.admin_password, publicNetworkAccess: a.enable_public_network === undefined ? s.properties.publicNetworkAccess : a.enable_public_network ? 'Enabled' : 'Disabled', minimalTlsVersion: a.minimal_tls_version ?? s.properties.minimalTlsVersion } }, s.resourceGroup, op(ctx));
@@ -79,7 +79,7 @@ register({
 register({
   path: 'sql server delete',
   summary: 'Removes a SQL server and all its databases.',
-  args: [A.rg(false), A.name('Nombre del servidor.', false), A.ids(), A.yes()],
+  args: [A.rg(false), A.name('Server name.', false), A.ids(), A.yes()],
   confirm: 'Are you sure you want to perform this operation?',
   longRunning: true,
   async run(a, ctx) {
@@ -91,7 +91,7 @@ register({
 register({
   path: 'sql server firewall-rule create',
   summary: 'Creates a server firewall rule (IPs range allowed).',
-  args: [A.rg(), serverOpt, A.name('Nombre de la regla.'), { name: 'start_ip_address', opts: ['--start-ip-address'], help: 'Initial IP. 0.0.0.0 + 0.0.0.0 allows Azure services.', required: true }, { name: 'end_ip_address', opts: ['--end-ip-address'], help: 'IP final.', required: true }],
+  args: [A.rg(), serverOpt, A.name('Rule name.'), { name: 'start_ip_address', opts: ['--start-ip-address'], help: 'Initial IP. 0.0.0.0 + 0.0.0.0 allows Azure services.', required: true }, { name: 'end_ip_address', opts: ['--end-ip-address'], help: 'IP final.', required: true }],
   examples: [{ title: 'Allow your current IP.', cmd: 'MIIP=$(curl -s ifconfig.me); az sql server firewall-rule create -g rg-lab -s sql-lab -n mi-ip --start-ip-address $MIIP --end-ip-address $MIIP' }],
   table: (r: any) => ({ Name: r.name, StartIpAddress: r.startIpAddress, EndIpAddress: r.endIpAddress, ResourceGroup: r.resourceGroup }),
   async run(a, ctx) {
@@ -115,7 +115,7 @@ register({
 register({
   path: 'sql server firewall-rule delete',
   summary: 'Removes a firewall rule.',
-  args: [A.rg(), serverOpt, A.name('Nombre de la regla.')],
+  args: [A.rg(), serverOpt, A.name('Rule name.')],
   async run(a, ctx) {
     const s = serverArg(ctx, a);
     await deleteResource(resourceId(ctx.subscriptionId, s.resourceGroup, T_FW, `${s.name}/${a.name}`), op(ctx));
@@ -126,7 +126,7 @@ register({
 register({
   path: 'sql db create',
   summary: 'Creates a database.',
-  args: [A.rg(), serverOpt, A.name('Nombre de la base de datos.'), { name: 'service_objective', opts: ['--service-objective', '--service-level-objective'], help: `Purpose of service: ${Object.keys(SQL_OBJECTIVES).join(', ')}.` }, { name: 'edition', opts: ['--edition', '--tier', '-e'], help: 'Edition: Basic, Standard, Premium, GeneralPurpose, BusinessCritical.' }, { name: 'family', opts: ['--family', '-f'], help: 'Hardware generation (Gen5).' }, { name: 'capacity', opts: ['--capacity', '-c'], help: 'vCores or DTU.', type: 'int' }, { name: 'compute_model', opts: ['--compute-model'], help: 'Process model.', choices: ['Provisioned', 'Serverless'] }, { name: 'max_size', opts: ['--max-size'], help: 'Maximum size, e.g. 2GB.' }, { name: 'zone_redundant', opts: ['--zone-redundant', '-z'], help: 'Zone redundancy.', type: 'bool' }, A.tags()],
+  args: [A.rg(), serverOpt, A.name('Database name.'), { name: 'service_objective', opts: ['--service-objective', '--service-level-objective'], help: `Purpose of service: ${Object.keys(SQL_OBJECTIVES).join(', ')}.` }, { name: 'edition', opts: ['--edition', '--tier', '-e'], help: 'Edition: Basic, Standard, Premium, GeneralPurpose, BusinessCritical.' }, { name: 'family', opts: ['--family', '-f'], help: 'Hardware generation (Gen5).' }, { name: 'capacity', opts: ['--capacity', '-c'], help: 'vCores or DTU.', type: 'int' }, { name: 'compute_model', opts: ['--compute-model'], help: 'Process model.', choices: ['Provisioned', 'Serverless'] }, { name: 'max_size', opts: ['--max-size'], help: 'Maximum size, e.g. 2GB.' }, { name: 'zone_redundant', opts: ['--zone-redundant', '-z'], help: 'Zone redundancy.', type: 'bool' }, A.tags()],
   examples: [{ title: 'Basic database (test battery).', cmd: 'az sql db create -g rg-lab -s sql-lab-ana -n appdb --service-objective Basic' }],
   table: (d: any) => ({ Name: d.name, ResourceGroup: d.resourceGroup, Location: d.location, Sku: d.sku?.name, Status: d.status, MaxSizeBytes: d.maxSizeBytes }),
   longRunning: true,
@@ -161,7 +161,7 @@ register({
 register({
   path: 'sql db show',
   summary: 'Shows a database.',
-  args: [A.rg(), serverOpt, A.name('Nombre de la base de datos.')],
+  args: [A.rg(), serverOpt, A.name('Database name.')],
   run(a, ctx) {
     const s = serverArg(ctx, a);
     const d = findResource(resourceId(ctx.subscriptionId, s.resourceGroup, T_DB, `${s.name}/${a.name}`));
@@ -173,7 +173,7 @@ register({
 register({
   path: 'sql db update',
   summary: 'Change the level of service of a database.',
-  args: [A.rg(), serverOpt, A.name('Nombre de la base de datos.'), { name: 'service_objective', opts: ['--service-objective'], help: 'New service target.' }, A.tags()],
+  args: [A.rg(), serverOpt, A.name('Database name.'), { name: 'service_objective', opts: ['--service-objective'], help: 'New service target.' }, A.tags()],
   async run(a, ctx) {
     const s = serverArg(ctx, a);
     const d = findResource(resourceId(ctx.subscriptionId, s.resourceGroup, T_DB, `${s.name}/${a.name}`));
@@ -186,7 +186,7 @@ register({
 register({
   path: 'sql db delete',
   summary: 'Removes a database.',
-  args: [A.rg(), serverOpt, A.name('Nombre de la base de datos.'), A.yes()],
+  args: [A.rg(), serverOpt, A.name('Database name.'), A.yes()],
   confirm: 'Are you sure you want to perform this operation?',
   async run(a, ctx) {
     const s = serverArg(ctx, a);
@@ -222,7 +222,7 @@ const kvTable = (r: any) => (Array.isArray(r) ? r : [r]).map((v: any) => ({ Loca
 register({
   path: 'keyvault create',
   summary: 'Create a key store.',
-  args: [A.rg(), A.name('Nombre del almacén (3-24 caracteres, único en Azure).'), A.location(), A.sku('Plan.', ['standard', 'premium'], 'standard'), { name: 'enable_rbac_authorization', opts: ['--enable-rbac-authorization'], help: 'Use Azure RBAC for the data plane (by default true). With false access directives are used.', type: 'bool' }, { name: 'enable_purge_protection', opts: ['--enable-purge-protection'], help: 'Purge protection (irreversible).', type: 'bool' }, { name: 'retention_days', opts: ['--retention-days'], help: 'Temporary disposal retention days (7-90).', type: 'int' }, { name: 'public_network_access', opts: ['--public-network-access'], help: 'Public network access.', choices: ['Enabled', 'Disabled'] }, { name: 'enabled_for_template_deployment', opts: ['--enabled-for-template-deployment'], help: 'Allows ARM to read secrets.', type: 'bool' }, A.tags()],
+  args: [A.rg(), A.name('Vault name (3–24 characters, globally unique).'), A.location(), A.sku('Plan.', ['standard', 'premium'], 'standard'), { name: 'enable_rbac_authorization', opts: ['--enable-rbac-authorization'], help: 'Use Azure RBAC for the data plane (by default true). With false access directives are used.', type: 'bool' }, { name: 'enable_purge_protection', opts: ['--enable-purge-protection'], help: 'Purge protection (irreversible).', type: 'bool' }, { name: 'retention_days', opts: ['--retention-days'], help: 'Temporary disposal retention days (7-90).', type: 'int' }, { name: 'public_network_access', opts: ['--public-network-access'], help: 'Public network access.', choices: ['Enabled', 'Disabled'] }, { name: 'enabled_for_template_deployment', opts: ['--enabled-for-template-deployment'], help: 'Allows ARM to read secrets.', type: 'bool' }, A.tags()],
   examples: [{ title: 'Warehouse with RBAC.', cmd: 'az keyvault create -g rg-lab -n kv-lab-ana -l westeurope' }],
   table: kvTable,
   longRunning: true,
@@ -246,7 +246,7 @@ register({
 register({
   path: 'keyvault show',
   summary: 'Shows a key store.',
-  args: [A.rg(false), A.name('Nombre del almacén.', false), A.ids()],
+  args: [A.rg(false), A.name('Vault name.', false), A.ids()],
   table: kvTable,
   run(a, ctx) {
     if (!a.resource_group && a.name && !a.ids?.length) {
@@ -261,7 +261,7 @@ register({
 register({
   path: 'keyvault update',
   summary: 'Updates a key store.',
-  args: [A.rg(false), A.name('Nombre del almacén.', false), A.ids(), { name: 'enable_rbac_authorization', opts: ['--enable-rbac-authorization'], help: 'Model RBAC.', type: 'bool' }, { name: 'enable_purge_protection', opts: ['--enable-purge-protection'], help: 'Purge protection.', type: 'bool' }, { name: 'public_network_access', opts: ['--public-network-access'], help: 'Public access.', choices: ['Enabled', 'Disabled'] }, { name: 'default_action', opts: ['--default-action'], help: 'Default network action.', choices: ['Allow', 'Deny'] }],
+  args: [A.rg(false), A.name('Vault name.', false), A.ids(), { name: 'enable_rbac_authorization', opts: ['--enable-rbac-authorization'], help: 'Model RBAC.', type: 'bool' }, { name: 'enable_purge_protection', opts: ['--enable-purge-protection'], help: 'Purge protection.', type: 'bool' }, { name: 'public_network_access', opts: ['--public-network-access'], help: 'Public access.', choices: ['Enabled', 'Disabled'] }, { name: 'default_action', opts: ['--default-action'], help: 'Default network action.', choices: ['Allow', 'Deny'] }],
   async run(a, ctx) {
     const v = a.resource_group || a.ids?.length ? getRes(ctx, a, T_KV) : getVault(a.name);
     const p = v.properties;
@@ -273,7 +273,7 @@ register({
 register({
   path: 'keyvault delete',
   summary: 'Removes a warehouse (it remains in temporary disposal and can be recovered).',
-  args: [A.rg(false), A.name('Nombre del almacén.', false), A.ids()],
+  args: [A.rg(false), A.name('Vault name.', false), A.ids()],
   async run(a, ctx) {
     const v = a.resource_group || a.ids?.length ? getRes(ctx, a, T_KV) : getVault(a.name);
     await deleteResource(v.id, op(ctx));
@@ -295,7 +295,7 @@ register({
 register({
   path: 'keyvault recover',
   summary: 'Recovers a temporarily removed warehouse.',
-  args: [A.name('Nombre del almacén.'), A.location()],
+  args: [A.name('Vault name.'), A.location()],
   longRunning: true,
   run(a, ctx) {
     return flat(recoverVault(a.name, ctx.principal));
@@ -305,7 +305,7 @@ register({
 register({
   path: 'keyvault purge',
   summary: 'Purga (determinately removes) a warehouse temporarily removed.',
-  args: [A.name('Nombre del almacén.'), A.location(), A.noWait()],
+  args: [A.name('Vault name.'), A.location(), A.noWait()],
   longRunning: true,
   run(a, ctx) {
     purgeVault(a.name, ctx.principal);
@@ -316,7 +316,7 @@ register({
 register({
   path: 'keyvault set-policy',
   summary: 'Grants permissions by means of an access directive (storage only without RBAC).',
-  args: [A.name('Nombre del almacén.'), A.rg(false), { name: 'object_id', opts: ['--object-id'], help: 'Object ID from the main one.' }, { name: 'upn', opts: ['--upn'], help: 'UPN user.' }, { name: 'spn', opts: ['--spn'], help: 'service principal appId.' }, { name: 'secret_permissions', opts: ['--secret-permissions'], help: 'Secret permissions: all, get, list, set, delete, recover, purge, backup, restare.', type: 'list' }, { name: 'key_permissions', opts: ['--key-permissions'], help: 'Key permissions.', type: 'list' }, { name: 'certificate_permissions', opts: ['--certificate-permissions'], help: 'Certificate permits.', type: 'list' }],
+  args: [A.name('Vault name.'), A.rg(false), { name: 'object_id', opts: ['--object-id'], help: 'Object ID from the main one.' }, { name: 'upn', opts: ['--upn'], help: 'UPN user.' }, { name: 'spn', opts: ['--spn'], help: 'service principal appId.' }, { name: 'secret_permissions', opts: ['--secret-permissions'], help: 'Secret permissions: all, get, list, set, delete, recover, purge, backup, restare.', type: 'list' }, { name: 'key_permissions', opts: ['--key-permissions'], help: 'Key permissions.', type: 'list' }, { name: 'certificate_permissions', opts: ['--certificate-permissions'], help: 'Certificate permits.', type: 'list' }],
   run(a, ctx) {
     const who = a.object_id ?? a.upn ?? a.spn;
     if (!who) throw cliError('use error: --object-id ID | --upn UPN | --spn NAME', undefined, true);
@@ -329,7 +329,7 @@ register({
 register({
   path: 'keyvault delete-policy',
   summary: 'Removes an access directive.',
-  args: [A.name('Nombre del almacén.'), A.rg(false), { name: 'object_id', opts: ['--object-id'], help: 'Object ID.' }, { name: 'upn', opts: ['--upn'], help: 'UPN.' }, { name: 'spn', opts: ['--spn'], help: 'appId.' }],
+  args: [A.name('Vault name.'), A.rg(false), { name: 'object_id', opts: ['--object-id'], help: 'Object ID.' }, { name: 'upn', opts: ['--upn'], help: 'UPN.' }, { name: 'spn', opts: ['--spn'], help: 'appId.' }],
   run(a, ctx) {
     const v = getVault(a.name);
     const p = resolvePrincipal(a.object_id ?? a.upn ?? a.spn ?? '');
@@ -345,7 +345,7 @@ const secretTable = (r: any) => (Array.isArray(r) ? r : [r]).map((s: any) => ({ 
 register({
   path: 'keyvault secret set',
   summary: 'Create or update a secret (each update creates a new version).',
-  args: [vaultName, A.name('Nombre del secreto (letras, números y guiones).'), { name: 'value', opts: ['--value'], help: 'The value of secrecy.' }, { name: 'file', opts: ['--file', '-f'], help: 'Read a file value.' }, { name: 'content_type', opts: ['--content-type'], help: 'Content type.' }, { name: 'expires', opts: ['--expires'], help: 'Expiration (UTC).' }, A.tags()],
+  args: [vaultName, A.name('Secret name (letters, numbers and hyphens).'), { name: 'value', opts: ['--value'], help: 'The value of secrecy.' }, { name: 'file', opts: ['--file', '-f'], help: 'Read a file value.' }, { name: 'content_type', opts: ['--content-type'], help: 'Content type.' }, { name: 'expires', opts: ['--expires'], help: 'Expiration (UTC).' }, A.tags()],
   examples: [{ title: 'Save a password.', cmd: 'az keyvault secret set --vault-name kv-lab-ana -n db-password --value "S3cr3t0!"' }],
   run(a, ctx) {
     let value = a.value;
@@ -358,7 +358,7 @@ register({
 register({
   path: 'keyvault secret show',
   summary: 'It gets a secret (including its value).',
-  args: [{ ...vaultName, required: false }, A.name('Nombre del secreto.', false), { name: 'version', opts: ['--version', '-v'], help: 'Version.' }, { name: 'id', opts: ['--id'], help: 'Complete identifier of the secret.' }],
+  args: [{ ...vaultName, required: false }, A.name('Secret name.', false), { name: 'version', opts: ['--version', '-v'], help: 'Version.' }, { name: 'id', opts: ['--id'], help: 'Complete identifier of the secret.' }],
   examples: [{ title: 'Get only the value.', cmd: 'az keyvault secret show --vault-name kv-lab-ana -n db-password --query value -o tsv' }],
   run(a, ctx) {
     let vault = a.vault_name;
@@ -385,14 +385,14 @@ register({
 register({
   path: 'keyvault secret list-versions',
   summary: 'List the versions of a secret.',
-  args: [vaultName, A.name('Nombre del secreto.')],
+  args: [vaultName, A.name('Secret name.')],
   run: (a, ctx) => listSecretVersions(a.vault_name, a.name, ctx.principal),
 });
 
 register({
   path: 'keyvault secret delete',
   summary: 'Removes a secret (temporary removal).',
-  args: [vaultName, A.name('Nombre del secreto.')],
+  args: [vaultName, A.name('Secret name.')],
   run: (a, ctx) => deleteSecret(a.vault_name, a.name, ctx.principal),
 });
 
@@ -406,14 +406,14 @@ register({
 register({
   path: 'keyvault secret recover',
   summary: 'Recovers a temporarily removed secret.',
-  args: [vaultName, A.name('Nombre del secreto.')],
+  args: [vaultName, A.name('Secret name.')],
   run: (a, ctx) => recoverSecret(a.vault_name, a.name, ctx.principal),
 });
 
 register({
   path: 'keyvault secret purge',
   summary: 'Definitely purging a secret removed.',
-  args: [vaultName, A.name('Nombre del secreto.')],
+  args: [vaultName, A.name('Secret name.')],
   run(a, ctx) {
     purgeSecret(a.vault_name, a.name, ctx.principal);
     return undefined;
@@ -423,7 +423,7 @@ register({
 register({
   path: 'keyvault secret download',
   summary: 'Download the value of a secret to a file.',
-  args: [vaultName, A.name('Nombre del secreto.'), { name: 'file', opts: ['--file', '-f'], help: 'Fate file.', required: true }],
+  args: [vaultName, A.name('Secret name.'), { name: 'file', opts: ['--file', '-f'], help: 'Fate file.', required: true }],
   run(a, ctx) {
     const s = getSecret(a.vault_name, a.name, { principal: ctx.principal });
     ctx.sess.fs.writeFile(ctx.sess.resolve(a.file), (s as any).value);

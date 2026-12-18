@@ -36,7 +36,7 @@ register({
   summary: 'Create a virtual network, optionally with a subnet.',
   args: [
     A.rg(),
-    A.name('Nombre de la red virtual.'),
+    A.name('Virtual network name.'),
     A.location(),
     { name: 'address_prefixes', opts: ['--address-prefixes', '--address-prefix'], help: 'Address space in CIDR, separated by spaces. Default 10.0.0.0/16.', type: 'list' },
     { name: 'subnet_name', opts: ['--subnet-name'], help: 'Name of a subnet that is created next to the network.' },
@@ -67,7 +67,7 @@ register({
 register({
   path: 'network vnet show',
   summary: 'It gets the details of a virtual network.',
-  args: [A.rg(false), A.name('Nombre de la red virtual.', false), A.ids()],
+  args: [A.rg(false), A.name('Virtual network name.', false), A.ids()],
   table: vnetTable,
   run: (a, ctx) => flat(getRes(ctx, a, T_VNET)),
 });
@@ -75,7 +75,7 @@ register({
 register({
   path: 'network vnet update',
   summary: 'Updates a virtual network (address space, DNS, tags).',
-  args: [A.rg(false), A.name('Nombre de la red virtual.', false), A.ids(), { name: 'address_prefixes', opts: ['--address-prefixes'], help: 'New address space.', type: 'list' }, { name: 'dns_servers', opts: ['--dns-servers'], help: 'DNS servers.', type: 'list' }, A.tags()],
+  args: [A.rg(false), A.name('Virtual network name.', false), A.ids(), { name: 'address_prefixes', opts: ['--address-prefixes'], help: 'New address space.', type: 'list' }, { name: 'dns_servers', opts: ['--dns-servers'], help: 'DNS servers.', type: 'list' }, A.tags()],
   async run(a, ctx) {
     const v = getRes(ctx, a, T_VNET);
     const r = await putResource({ type: T_VNET, name: v.name, location: v.location, tags: a.tags ?? v.tags, properties: { ...v.properties, addressSpace: { addressPrefixes: a.address_prefixes ?? v.properties.addressSpace.addressPrefixes }, dhcpOptions: { dnsServers: a.dns_servers ?? v.properties.dhcpOptions?.dnsServers ?? [] } } }, v.resourceGroup, op(ctx));
@@ -86,7 +86,7 @@ register({
 register({
   path: 'network vnet delete',
   summary: 'Removes a virtual network.',
-  args: [A.rg(false), A.name('Nombre de la red virtual.', false), A.ids(), A.noWait()],
+  args: [A.rg(false), A.name('Virtual network name.', false), A.ids(), A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_VNET).id, op(ctx, a));
@@ -97,7 +97,7 @@ register({
 register({
   path: 'network vnet check-ip-address',
   summary: 'Check if a private IP is available on the virtual network.',
-  args: [A.rg(), A.name('Nombre de la red virtual.'), { name: 'ip_address', opts: ['--ip-address'], help: 'Private IP to check.', required: true }],
+  args: [A.rg(), A.name('Virtual network name.'), { name: 'ip_address', opts: ['--ip-address'], help: 'Private IP to check.', required: true }],
   run(a, ctx) {
     const v = getRes(ctx, a, T_VNET);
     if (!isValidIp(a.ip_address)) throw cliError(`'${a.ip_address}' is not a valid IP address.`);
@@ -137,7 +137,7 @@ const vnetNameArg = { name: 'vnet_name', opts: ['--vnet-name'], help: 'Virtual n
 register({
   path: 'network vnet subnet create',
   summary: 'Creates a subnet and associates it with an existing virtual network.',
-  args: [A.rg(), vnetNameArg, A.name('Nombre de la subred.'), { name: 'address_prefixes', opts: ['--address-prefixes', '--address-prefix'], help: 'CIDR of the subnet (must be inside the VNet space and not overlap).', type: 'list', required: true }, { name: 'nsg', opts: ['--network-security-group', '--nsg'], help: 'NSG (name or ID) which is associated with the subnet.' }, { name: 'service_endpoints', opts: ['--service-endpoints'], help: 'Service connection points, e.g. Microsoft.Storage.', type: 'list' }],
+  args: [A.rg(), vnetNameArg, A.name('Subnet name.'), { name: 'address_prefixes', opts: ['--address-prefixes', '--address-prefix'], help: 'CIDR of the subnet (must be inside the VNet space and not overlap).', type: 'list', required: true }, { name: 'nsg', opts: ['--network-security-group', '--nsg'], help: 'NSG (name or ID) which is associated with the subnet.' }, { name: 'service_endpoints', opts: ['--service-endpoints'], help: 'Service connection points, e.g. Microsoft.Storage.', type: 'list' }],
   examples: [{ title: 'Create a subnet with NSG.', cmd: 'az network vnet subnet create -g rg-lab --vnet-name vnet-lab -n snet-app --address-prefixes 10.0.2.0/24 --nsg nsg-app' }],
   table: subnetTable,
   run(a, ctx) {
@@ -150,7 +150,7 @@ register({
 register({
   path: 'network vnet subnet update',
   summary: 'Updates a subnet (prefix, NSG, connection points).',
-  args: [A.rg(), vnetNameArg, A.name('Nombre de la subred.'), { name: 'address_prefixes', opts: ['--address-prefixes', '--address-prefix'], help: 'New prefix.', type: 'list' }, { name: 'nsg', opts: ['--network-security-group', '--nsg'], help: 'NSG to associate ("" to remove it).' }, { name: 'remove', opts: ['--remove'], help: 'Remove a property, e.g. networkSecurityGroup.' }, { name: 'service_endpoints', opts: ['--service-endpoints'], help: 'Service connection points.', type: 'list' }],
+  args: [A.rg(), vnetNameArg, A.name('Subnet name.'), { name: 'address_prefixes', opts: ['--address-prefixes', '--address-prefix'], help: 'New prefix.', type: 'list' }, { name: 'nsg', opts: ['--network-security-group', '--nsg'], help: 'NSG to associate ("" to remove it).' }, { name: 'remove', opts: ['--remove'], help: 'Remove a property, e.g. networkSecurityGroup.' }, { name: 'service_endpoints', opts: ['--service-endpoints'], help: 'Service connection points.', type: 'list' }],
   table: subnetTable,
   run(a, ctx) {
     const v = vnetArg(ctx, a);
@@ -178,7 +178,7 @@ register({
 register({
   path: 'network vnet subnet show',
   summary: 'Shows a subnet.',
-  args: [A.rg(), vnetNameArg, A.name('Nombre de la subred.')],
+  args: [A.rg(), vnetNameArg, A.name('Subnet name.')],
   table: subnetTable,
   run(a, ctx) {
     const v = vnetArg(ctx, a);
@@ -191,7 +191,7 @@ register({
 register({
   path: 'network vnet subnet delete',
   summary: 'Removes a subnet.',
-  args: [A.rg(), vnetNameArg, A.name('Nombre de la subred.')],
+  args: [A.rg(), vnetNameArg, A.name('Subnet name.')],
   run(a, ctx) {
     deleteSubnet(vnetArg(ctx, a).id, a.name, ctx.principal);
     return undefined;
@@ -203,7 +203,7 @@ register({
 register({
   path: 'network vnet peering create',
   summary: 'Create a pairing between two virtual networks (it must be created in both directions).',
-  args: [A.rg(), A.name('Nombre del emparejamiento.'), vnetNameArg, { name: 'remote_vnet', opts: ['--remote-vnet'], help: 'Name (same group) or ID of the remote network.', required: true }, { name: 'allow_vnet_access', opts: ['--allow-vnet-access'], help: 'Allows access from the remote network.', type: 'bool' }, { name: 'allow_forwarded_traffic', opts: ['--allow-forwarded-traffic'], help: 'Allows forward traffic.', type: 'bool' }, { name: 'allow_gateway_transit', opts: ['--allow-gateway-transit'], help: 'It allows gateway traffic.', type: 'bool' }, { name: 'use_remote_gateways', opts: ['--use-remote-gateways'], help: 'Use the remote gateways.', type: 'bool' }],
+  args: [A.rg(), A.name('Peering name.'), vnetNameArg, { name: 'remote_vnet', opts: ['--remote-vnet'], help: 'Name (same group) or ID of the remote network.', required: true }, { name: 'allow_vnet_access', opts: ['--allow-vnet-access'], help: 'Allows access from the remote network.', type: 'bool' }, { name: 'allow_forwarded_traffic', opts: ['--allow-forwarded-traffic'], help: 'Allows forward traffic.', type: 'bool' }, { name: 'allow_gateway_transit', opts: ['--allow-gateway-transit'], help: 'It allows gateway traffic.', type: 'bool' }, { name: 'use_remote_gateways', opts: ['--use-remote-gateways'], help: 'Use the remote gateways.', type: 'bool' }],
   examples: [{ title: 'Pair hub and spoke (execute in both directions).', cmd: 'az network vnet peering create -g rg-lab -n hub-a-spoke --vnet-name vnet-hub --remote-vnet vnet-spoke --allow-vnet-access' }],
   table: (p: any) => ({ Name: p.name, PeeringState: p.peeringState, AllowVirtualNetworkAccess: p.allowVirtualNetworkAccess, ResourceGroup: p.resourceGroup }),
   run(a, ctx) {
@@ -228,7 +228,7 @@ register({
 register({
   path: 'network vnet peering show',
   summary: 'Shows a pairing.',
-  args: [A.rg(), vnetNameArg, A.name('Nombre del emparejamiento.')],
+  args: [A.rg(), vnetNameArg, A.name('Peering name.')],
   run(a, ctx) {
     const v = vnetArg(ctx, a);
     const p = (v.properties.virtualNetworkPeerings ?? []).find((x: any) => ciEq(x.name, a.name));
@@ -240,7 +240,7 @@ register({
 register({
   path: 'network vnet peering delete',
   summary: 'Eliminates a pairing.',
-  args: [A.rg(), vnetNameArg, A.name('Nombre del emparejamiento.')],
+  args: [A.rg(), vnetNameArg, A.name('Peering name.')],
   run(a, ctx) {
     deletePeering(vnetArg(ctx, a).id, a.name, ctx.principal);
     return undefined;
@@ -252,7 +252,7 @@ register({
 register({
   path: 'network nsg create',
   summary: 'Creates a network security group.',
-  args: [A.rg(), A.name('Nombre del NSG.'), A.location(), A.tags()],
+  args: [A.rg(), A.name('Name of NSG.'), A.location(), A.tags()],
   table: (r: any) => ({ Name: r.NewNSG.name, ResourceGroup: r.NewNSG.resourceGroup, Location: r.NewNSG.location }),
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
@@ -272,14 +272,14 @@ register({
 register({
   path: 'network nsg show',
   summary: 'Show a NSG.',
-  args: [A.rg(false), A.name('Nombre del NSG.', false), A.ids()],
+  args: [A.rg(false), A.name('Name of NSG.', false), A.ids()],
   run: (a, ctx) => flat(getRes(ctx, a, T_NSG)),
 });
 
 register({
   path: 'network nsg delete',
   summary: 'Removes a NSG.',
-  args: [A.rg(false), A.name('Nombre del NSG.', false), A.ids(), A.noWait()],
+  args: [A.rg(false), A.name('Name of NSG.', false), A.ids(), A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_NSG).id, op(ctx, a));
@@ -330,7 +330,7 @@ function ruleJson(nsg: any, r: any) {
 register({
   path: 'network nsg rule create',
   summary: 'Creates a security rule in a NSG.',
-  args: [A.rg(), nsgNameArg, A.name('Nombre de la regla.'), ...ruleArgs.map((x) => (x.name === 'priority' ? { ...x, required: true } : x))],
+  args: [A.rg(), nsgNameArg, A.name('Rule name.'), ...ruleArgs.map((x) => (x.name === 'priority' ? { ...x, required: true } : x))],
   examples: [
     { title: 'Allow HTTP from the Internet.', cmd: 'az network nsg rule create -g rg-lab --nsg-name nsg-web -n allow-http --priority 100 --destination-port-ranges 80 --access Allow --protocol Tcp' },
     { title: 'Allow SSH only from your IP.', cmd: 'az network nsg rule create -g rg-lab --nsg-name nsg-web -n allow-ssh --priority 110 --source-address-prefixes $(curl -s ifconfig.me) --destination-port-ranges 22 --protocol Tcp' },
@@ -346,7 +346,7 @@ register({
 register({
   path: 'network nsg rule update',
   summary: 'Updates a security rule.',
-  args: [A.rg(), nsgNameArg, A.name('Nombre de la regla.'), ...ruleArgs],
+  args: [A.rg(), nsgNameArg, A.name('Rule name.'), ...ruleArgs],
   table: ruleTable,
   run(a, ctx) {
     const nsg = nsgArg(ctx, a);
@@ -386,7 +386,7 @@ register({
 register({
   path: 'network nsg rule show',
   summary: 'Shows a safety rule.',
-  args: [A.rg(), nsgNameArg, A.name('Nombre de la regla.')],
+  args: [A.rg(), nsgNameArg, A.name('Rule name.')],
   table: ruleTable,
   run(a, ctx) {
     const nsg = nsgArg(ctx, a);
@@ -399,7 +399,7 @@ register({
 register({
   path: 'network nsg rule delete',
   summary: 'Eliminates a safety rule.',
-  args: [A.rg(), nsgNameArg, A.name('Nombre de la regla.')],
+  args: [A.rg(), nsgNameArg, A.name('Rule name.')],
   run(a, ctx) {
     deleteNsgRule(nsgArg(ctx, a).id, a.name, ctx.principal);
     return undefined;
@@ -411,7 +411,7 @@ register({
 register({
   path: 'network public-ip create',
   summary: 'Creates a public IP address.',
-  args: [A.rg(), A.name('Nombre de la IP pública.'), A.location(), A.sku('SKU de la IP pública (Basic se retiró en septiembre de 2025).', ['Basic', 'Standard'], 'Standard'), { name: 'allocation_method', opts: ['--allocation-method'], help: 'Method of allocation.', choices: ['Static', 'Dynamic'] }, { name: 'dns_name', opts: ['--dns-name'], help: 'Etiqueta DNS: <etiqueta>.<region>.cloudapp.azure.com' }, { name: 'zone', opts: ['--zone', '-z'], help: 'Areas of availability.', type: 'list' }, A.tags()],
+  args: [A.rg(), A.name('Public IP name.'), A.location(), A.sku('Public IP SKU.', ['Basic', 'Standard'], 'Standard'), { name: 'allocation_method', opts: ['--allocation-method'], help: 'Method of allocation.', choices: ['Static', 'Dynamic'] }, { name: 'dns_name', opts: ['--dns-name'], help: 'Etiqueta DNS: <etiqueta>.<region>.cloudapp.azure.com' }, { name: 'zone', opts: ['--zone', '-z'], help: 'Areas of availability.', type: 'list' }, A.tags()],
   table: (r: any) => ({ Name: r.publicIp.name, IpAddress: r.publicIp.ipAddress, Sku: r.publicIp.sku?.name, Fqdn: r.publicIp.dnsSettings?.fqdn ?? '' }),
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
@@ -431,14 +431,14 @@ register({
 register({
   path: 'network public-ip show',
   summary: 'Shows a public IP.',
-  args: [A.rg(false), A.name('Nombre de la IP pública.', false), A.ids()],
+  args: [A.rg(false), A.name('Public IP name.', false), A.ids()],
   run: (a, ctx) => flat(getRes(ctx, a, T_PIP)),
 });
 
 register({
   path: 'network public-ip update',
   summary: 'Updates a public IP.',
-  args: [A.rg(false), A.name('Nombre de la IP pública.', false), A.ids(), { name: 'dns_name', opts: ['--dns-name'], help: 'Etiqueta DNS.' }, A.tags()],
+  args: [A.rg(false), A.name('Public IP name.', false), A.ids(), { name: 'dns_name', opts: ['--dns-name'], help: 'Etiqueta DNS.' }, A.tags()],
   async run(a, ctx) {
     const p = getRes(ctx, a, T_PIP);
     const r = await putResource({ type: T_PIP, name: p.name, location: p.location, tags: a.tags ?? p.tags, sku: p.sku, properties: { ...p.properties, dnsSettings: a.dns_name !== undefined ? (a.dns_name ? { domainNameLabel: a.dns_name } : undefined) : p.properties.dnsSettings } }, p.resourceGroup, op(ctx));
@@ -449,7 +449,7 @@ register({
 register({
   path: 'network public-ip delete',
   summary: 'Eliminates a public IP.',
-  args: [A.rg(false), A.name('Nombre de la IP pública.', false), A.ids(), A.noWait()],
+  args: [A.rg(false), A.name('Public IP name.', false), A.ids(), A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_PIP).id, op(ctx, a));
@@ -462,7 +462,7 @@ register({
 register({
   path: 'network nic create',
   summary: 'Creates a network interface.',
-  args: [A.rg(), A.name('Nombre de la NIC.'), A.location(), { name: 'vnet_name', opts: ['--vnet-name'], help: 'Virtual network (if --subnet is a name).' }, { name: 'subnet', opts: ['--subnet'], help: 'Subnet name or ID.', required: true }, { name: 'public_ip_address', opts: ['--public-ip-address'], help: 'Name or ID of a public IP.' }, { name: 'nsg', opts: ['--network-security-group'], help: 'Name or ID of a NSG.' }, { name: 'private_ip_address', opts: ['--private-ip-address'], help: 'IP private static.' }, A.tags()],
+  args: [A.rg(), A.name('NIC name.'), A.location(), { name: 'vnet_name', opts: ['--vnet-name'], help: 'Virtual network (if --subnet is a name).' }, { name: 'subnet', opts: ['--subnet'], help: 'Subnet name or ID.', required: true }, { name: 'public_ip_address', opts: ['--public-ip-address'], help: 'Name or ID of a public IP.' }, { name: 'nsg', opts: ['--network-security-group'], help: 'Name or ID of a NSG.' }, { name: 'private_ip_address', opts: ['--private-ip-address'], help: 'IP private static.' }, A.tags()],
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
     const subnetId = a.subnet.startsWith('/') ? a.subnet : `${resourceId(ctx.subscriptionId, rg.name, T_VNET, a.vnet_name ?? '')}/subnets/${a.subnet}`;
@@ -483,14 +483,14 @@ register({
 register({
   path: 'network nic show',
   summary: 'Displays a network interface.',
-  args: [A.rg(false), A.name('Nombre de la NIC.', false), A.ids()],
+  args: [A.rg(false), A.name('NIC name.', false), A.ids()],
   run: (a, ctx) => flat(getRes(ctx, a, T_NIC)),
 });
 
 register({
   path: 'network nic update',
   summary: 'Updates a network interface (e.g. your NSG).',
-  args: [A.rg(false), A.name('Nombre de la NIC.', false), A.ids(), { name: 'nsg', opts: ['--network-security-group'], help: 'NSG to associate ("" to remove it).' }, A.tags()],
+  args: [A.rg(false), A.name('NIC name.', false), A.ids(), { name: 'nsg', opts: ['--network-security-group'], help: 'NSG to associate ("" to remove it).' }, A.tags()],
   run(a, ctx) {
     const nic = getRes(ctx, a, T_NIC);
     if (a.nsg !== undefined) setNicNsg(nic.id, a.nsg ? refId(ctx, a.nsg, T_NSG, nic.resourceGroup)! : null, ctx.principal);
@@ -502,7 +502,7 @@ register({
 register({
   path: 'network nic delete',
   summary: 'Removes a network interface.',
-  args: [A.rg(false), A.name('Nombre de la NIC.', false), A.ids(), A.noWait()],
+  args: [A.rg(false), A.name('NIC name.', false), A.ids(), A.noWait()],
   longRunning: true,
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_NIC).id, op(ctx, a));
@@ -513,7 +513,7 @@ register({
 register({
   path: 'network nic list-effective-nsg',
   summary: 'Displays the effective safety rules applied to a NIC (subred + NIC).',
-  args: [A.rg(), A.name('Nombre de la NIC.')],
+  args: [A.rg(), A.name('NIC name.')],
   run(a, ctx) {
     const nic = getRes(ctx, a, T_NIC);
     const s = getState();
@@ -575,7 +575,7 @@ function lbArg(ctx: AzCtx, a: Args) {
 register({
   path: 'network lb create',
   summary: 'Create a Standard load balancer.',
-  args: [A.rg(), A.name('Nombre del equilibrador.'), A.location(), A.sku('SKU.', ['Basic', 'Standard', 'Gateway'], 'Standard'), { name: 'public_ip_address', opts: ['--public-ip-address'], help: 'Name or ID of the public IP of the front-end (created if it does not exist).' }, { name: 'frontend_ip_name', opts: ['--frontend-ip-name'], help: 'front-end configuration name.', default: 'LoadBalancerFrontEnd' }, { name: 'backend_pool_name', opts: ['--backend-pool-name'], help: 'Name of the back-end group.', default: `bepool` }, A.tags()],
+  args: [A.rg(), A.name('Load balancer name.'), A.location(), A.sku('SKU.', ['Basic', 'Standard', 'Gateway'], 'Standard'), { name: 'public_ip_address', opts: ['--public-ip-address'], help: 'Name or ID of the public IP of the front-end (created if it does not exist).' }, { name: 'frontend_ip_name', opts: ['--frontend-ip-name'], help: 'front-end configuration name.', default: 'LoadBalancerFrontEnd' }, { name: 'backend_pool_name', opts: ['--backend-pool-name'], help: 'Name of the back-end group.', default: `bepool` }, A.tags()],
   longRunning: true,
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
@@ -603,14 +603,14 @@ register({
 register({
   path: 'network lb show',
   summary: 'Shows a load balancer.',
-  args: [A.rg(false), A.name('Nombre del equilibrador.', false), A.ids()],
+  args: [A.rg(false), A.name('Load balancer name.', false), A.ids()],
   run: (a, ctx) => flat(getRes(ctx, a, T_LB)),
 });
 
 register({
   path: 'network lb delete',
   summary: 'Eliminates a load balancer.',
-  args: [A.rg(false), A.name('Nombre del equilibrador.', false), A.ids()],
+  args: [A.rg(false), A.name('Load balancer name.', false), A.ids()],
   longRunning: true,
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_LB).id, op(ctx));
@@ -621,9 +621,10 @@ register({
 register({
   path: 'network lb probe create',
   summary: 'Creates a state poll.',
-  args: [A.rg(), { name: 'lb_name', opts: ['--lb-name'], help: 'Equilibrador.', required: true }, A.name('Nombre del sondeo.'), { name: 'protocol', opts: ['--protocol'], help: 'Protocolo.', choices: ['Http', 'Tcp', 'Https'], required: true }, { name: 'port', opts: ['--port'], help: 'Port.', type: 'int', required: true }, { name: 'path', opts: ['--path'], help: 'Route (HTTP).' }, { name: 'interval', opts: ['--interval'], help: 'Interval in seconds.', type: 'int', default: 15 }],
+  args: [A.rg(), { name: 'lb_name', opts: ['--lb-name'], help: 'Load balancer.', required: true }, A.name('Health probe name.'), { name: 'protocol', opts: ['--protocol'], help: 'Protocol.', choices: ['Http', 'Tcp', 'Https'], required: true }, { name: 'port', opts: ['--port'], help: 'Port.', type: 'int', required: true }, { name: 'path', opts: ['--path'], help: 'Route (HTTP).' }, { name: 'interval', opts: ['--interval'], help: 'Interval in seconds.', type: 'int', default: 15 }],
   run(a, ctx) {
     const lb = lbArg(ctx, a);
+    if (!Number.isInteger(a.port) || a.port<1 || a.port>65535 || (a.path && !a.path.startsWith('/'))) throw cliError('Use a valid probe port and path.');
     const probe = { name: a.name, id: `${lb.id}/probes/${a.name}`, properties: { protocol: a.protocol, port: a.port, requestPath: a.path ?? (a.protocol !== 'Tcp' ? '/' : undefined), intervalInSeconds: a.interval, numberOfProbes: 1, probeThreshold: 1 } };
     patchResource(lb.id, (r) => (r.properties.probes = [...(r.properties.probes ?? []).filter((p: any) => !ciEq(p.name, a.name)), probe]), { principal: ctx.principal, opName: 'Create State Survey' });
     return { ...probe.properties, id: probe.id, name: probe.name, resourceGroup: lb.resourceGroup };
@@ -633,11 +634,17 @@ register({
 register({
   path: 'network lb rule create',
   summary: 'Create a load balance rule.',
-  args: [A.rg(), { name: 'lb_name', opts: ['--lb-name'], help: 'Equilibrador.', required: true }, A.name('Nombre de la regla.'), { name: 'protocol', opts: ['--protocol'], help: 'Protocolo.', choices: ['Tcp', 'Udp', 'All'], required: true }, { name: 'frontend_port', opts: ['--frontend-port'], help: 'Port of front-end.', type: 'int', required: true }, { name: 'backend_port', opts: ['--backend-port'], help: 'Port of back-end.', type: 'int', required: true }, { name: 'frontend_ip_name', opts: ['--frontend-ip-name', '--frontend-ip'], help: 'Front-end.' }, { name: 'backend_pool_name', opts: ['--backend-pool-name'], help: 'back-end Group.' }, { name: 'probe_name', opts: ['--probe-name', '--probe'], help: 'State survey.' }, { name: 'disable_outbound_snat', opts: ['--disable-outbound-snat'], help: 'Disables SNAT output.', type: 'bool' }],
+  args: [A.rg(), { name: 'lb_name', opts: ['--lb-name'], help: 'Load balancer.', required: true }, A.name('Rule name.'), { name: 'protocol', opts: ['--protocol'], help: 'Protocol.', choices: ['Tcp', 'Udp', 'All'], required: true }, { name: 'frontend_port', opts: ['--frontend-port'], help: 'Port of front-end.', type: 'int', required: true }, { name: 'backend_port', opts: ['--backend-port'], help: 'Port of back-end.', type: 'int', required: true }, { name: 'frontend_ip_name', opts: ['--frontend-ip-name', '--frontend-ip'], help: 'Front-end.' }, { name: 'backend_pool_name', opts: ['--backend-pool-name'], help: 'back-end Group.' }, { name: 'probe_name', opts: ['--probe-name', '--probe'], help: 'State survey.' }, { name: 'disable_outbound_snat', opts: ['--disable-outbound-snat'], help: 'Disables SNAT output.', type: 'bool' }],
   run(a, ctx) {
     const lb = lbArg(ctx, a);
+    if (![a.frontend_port,a.backend_port].every(n=>Number.isInteger(n) && n>=1 && n<=65535)) throw cliError('Use ports from 1 to 65535.');
     const fe = a.frontend_ip_name ?? lb.properties.frontendIPConfigurations?.[0]?.name;
     const be = a.backend_pool_name ?? lb.properties.backendAddressPools?.[0]?.name;
+    if (!lb.properties.frontendIPConfigurations.some((x:any)=>ciEq(x.name,fe)) || !lb.properties.backendAddressPools.some((x:any)=>ciEq(x.name,be)))
+      throw cliError('Choose an existing frontend and backend pool.');
+    if (lb.properties.loadBalancingRules.some((x:any)=>!ciEq(x.name,a.name) && x.properties.frontendPort===a.frontend_port &&
+        ciEq(x.properties.frontendIPConfiguration?.id,lb.id+'/frontendIPConfigurations/'+fe) && ciEq(x.properties.protocol,a.protocol)))
+      throw cliError('A rule already uses this frontend port and protocol.');
     if (a.probe_name && !(lb.properties.probes ?? []).some((p: any) => ciEq(p.name, a.probe_name))) throw new ArmError('NotFound', `Probe '${a.probe_name}' not found.`, 404);
     const rule = { name: a.name, id: `${lb.id}/loadBalancingRules/${a.name}`, properties: { protocol: a.protocol, frontendPort: a.frontend_port, backendPort: a.backend_port, frontendIPConfiguration: { id: `${lb.id}/frontendIPConfigurations/${fe}` }, backendAddressPool: { id: `${lb.id}/backendAddressPools/${be}` }, probe: a.probe_name ? { id: `${lb.id}/probes/${a.probe_name}` } : undefined, idleTimeoutInMinutes: 4, enableFloatingIP: false, loadDistribution: 'Default', disableOutboundSnat: !!a.disable_outbound_snat } };
     patchResource(lb.id, (r) => (r.properties.loadBalancingRules = [...(r.properties.loadBalancingRules ?? []).filter((x: any) => !ciEq(x.name, a.name)), rule]), { principal: ctx.principal, opName: 'Create load balance rule' });
@@ -648,7 +655,7 @@ register({
 register({
   path: 'network lb address-pool list',
   summary: 'List the back-end groups.',
-  args: [A.rg(), { name: 'lb_name', opts: ['--lb-name'], help: 'Equilibrador.', required: true }],
+  args: [A.rg(), { name: 'lb_name', opts: ['--lb-name'], help: 'Load balancer.', required: true }],
   run(a, ctx) {
     const lb = lbArg(ctx, a);
     const s = getState();
@@ -661,7 +668,7 @@ register({
 register({
   path: 'network watcher test-ip-flow',
   summary: 'Check if traffic to or from a VM is allowed or denied by the NSG rules (IP flow check).',
-  args: [A.rg(false), { name: 'vm', opts: ['--vm'], help: 'Name or ID of the VM.', required: true }, { name: 'direction', opts: ['--direction'], help: 'Address.', choices: ['Inbound', 'Outbound'], required: true }, { name: 'protocol', opts: ['--protocol'], help: 'Protocolo.', choices: ['TCP', 'UDP'], required: true }, { name: 'local', opts: ['--local'], help: 'IP: local port (from VM).', required: true }, { name: 'remote', opts: ['--remote'], help: 'IP: remote port.', required: true }, { name: 'nic', opts: ['--nic'], help: 'NIC of the VM.' }],
+  args: [A.rg(false), { name: 'vm', opts: ['--vm'], help: 'Name or ID of the VM.', required: true }, { name: 'direction', opts: ['--direction'], help: 'Address.', choices: ['Inbound', 'Outbound'], required: true }, { name: 'protocol', opts: ['--protocol'], help: 'Protocol.', choices: ['TCP', 'UDP'], required: true }, { name: 'local', opts: ['--local'], help: 'IP: local port (from VM).', required: true }, { name: 'remote', opts: ['--remote'], help: 'IP: remote port.', required: true }, { name: 'nic', opts: ['--nic'], help: 'NIC of the VM.' }],
   examples: [{ title: 'Can HTTP arrive from the Internet to VM?', cmd: 'az network watcher test-ip-flow -g rg-lab --vm vm-web --direction Inbound --protocol TCP --local 10.0.1.4:80 --remote 20.1.2.3:60000' }],
   run(a, ctx) {
     const s = getState();
@@ -673,7 +680,7 @@ register({
     const [rip] = String(a.remote).split(':');
     const sn = findSubnet(nic.properties.ipConfigurations?.[0]?.properties?.subnet?.id ?? '');
     const ids = [sn?.subnet.properties.networkSecurityGroup?.id, nic.properties.networkSecurityGroup?.id].filter(Boolean) as string[];
-    if (!ids.length) return { access: a.direction === 'Inbound' ? 'Allow' : 'Allow', ruleName: 'Ningún NSG asociado (con IP pública Standard el tráfico entrante sigue bloqueado por defecto)' };
+    if (!ids.length) return { access: a.direction === 'Inbound' ? 'Allow' : 'Allow', ruleName: 'No associated NSG (with public IP Standard incoming traffic is still blocked by default)' };
     const proto = a.protocol === 'UDP' ? 'Udp' : 'Tcp';
     const internal = /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(rip);
     for (const id of ids) {
@@ -703,3 +710,20 @@ register({
 export function _changedNetwork() {
   changed();
 }
+
+// Local training command for the simplified HTTP routing model.
+group('network lab-route','Configure a simulated application gateway or Front Door profile.');
+register({
+  path:'network lab-route create', summary:'Create an HTTP routing exercise in AzureLab OS.',
+  args:[A.rg(),A.name('Profile name.'),A.location(),A.tags(),
+    {name:'kind',opts:['--kind'],choices:['gateway','frontdoor'],required:true,help:'Routing layer.'},
+    {name:'primary',opts:['--primary'],required:true,help:'Origin resource ID.'},
+    {name:'secondary',opts:['--secondary'],help:'Optional failover resource ID.'},
+    {name:'prefix',opts:['--prefix'],default:'/',help:'Path prefix.'},
+    {name:'probe',opts:['--probe'],default:'/',help:'HTTP health probe path.'}],
+  async run(a,ctx) {
+    const type=a.kind==='gateway'?'Microsoft.Network/applicationGateways':'Microsoft.Cdn/profiles';
+    return flat(await putResource({type,name:a.name,location:a.location,tags:a.tags,
+      properties:{primary:a.primary,secondary:a.secondary,prefix:a.prefix,probe:a.probe}},a.resource_group,op(ctx)));
+  },
+});

@@ -88,7 +88,7 @@ const KNOWN: Record<string, { deps?: string[]; size: string; version: string; ef
 function requireRoot(ctx: CmdCtx, cmd: string): boolean {
   if (ctx.sess.isRoot) return true;
   if (cmd === 'apt') eprintln(ctx.io, 'E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?');
-  else eprintln(ctx.io, `${cmd}: Permission denied (¿te falta sudo?)`);
+  else eprintln(ctx.io, `${cmd}: permission denied. Try sudo.`);
   return false;
 }
 
@@ -174,7 +174,7 @@ const apt: CommandDef = {
   },
 };
 
-const SERVICE_DESC: Record<string, string> = { nginx: 'A high performance web server and a reverse proxy server', apache2: 'The Apache HTTP Server', ssh: 'OpenBSD Secure Shell server', docker: 'Docker Application Container Engine', app: 'Aplicación de ejemplo' };
+const SERVICE_DESC: Record<string, string> = { nginx: 'A high performance web server and a reverse proxy server', apache2: 'The Apache HTTP Server', ssh: 'OpenBSD Secure Shell server', docker: 'Docker Application Container Engine', app: 'Sample app' };
 
 const systemctl: CommandDef = {
   summary: 'Controls systemd services',
@@ -251,7 +251,7 @@ const stress: CommandDef = {
     const cpu = argv[argv.indexOf('--cpu') + 1] ?? '1';
     vmCpuStress(vm, secs);
     println(ctx.io, name === 'stress' ? `stress: info: [${2400 + secs}] dispatching hogs: ${cpu} cpu, 0 io, 0 vm, 0 hdd` : `stress-ng: info:  [${2400 + secs}] setting to a ${secs} secs run per stressor\nstress-ng: info:  [${2400 + secs}] dispatching hogs: ${cpu} cpu`);
-    hint(ctx.io, `(simulado) La CPU de la VM estará al ~95% durante ${secs} s en segundo plano. Observa la métrica "Percentage CPU" en el portal o con "az monitor metrics list".`);
+    hint(ctx.io, `(simulated) The CPU of the VM will be at ~95% during ${secs} s in the background. Observe the metric "Percentage CPU" on the portal or with "az monitor metrics list".`);
     return 0;
   },
 };
@@ -322,7 +322,7 @@ const reboot: CommandDef = {
       }
     }
     println(ctx.io, `Connection to ${vm ? vmNetworkInfo(vm, getState()).publicIp : 'host'} closed by remote host.`);
-    if (argv[0] === 'shutdown' || argv[0] === 'poweroff') hint(ctx.io, 'Has apagado el SO, pero la VM NO está desasignada: Azure sigue cobrando el proceso. Usa "az vm deallocate".');
+    if (argv[0] === 'shutdown' || argv[0] === 'poweroff') hint(ctx.io, 'You have turned off the OS, but the VM is NOT unallocated: Azure continues to charge the process. Use "az vm deallocate".');
     return ctx.sess.builtin(['exit', '0'], ctx.io);
   },
 };

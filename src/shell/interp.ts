@@ -1,5 +1,5 @@
 // Intérprete de bash simulado.
-import { parseScript, IncompleteInput, ParseError, type AndOr, type Command, type List, type Redirect, type SimpleCmd, type Word } from './parser';
+import { parseInnerWord, parseScript, IncompleteInput, ParseError, type AndOr, type Command, type List, type Redirect, type SimpleCmd, type Word } from './parser';
 import { VFS, FsError } from './fs';
 import type { PrincipalRef } from '../engine/types';
 import { closest } from '../engine/util';
@@ -364,7 +364,7 @@ export class Session {
             for (;;) {
               if (rio.signal.aborted) throw new Error('aborted');
               if (++guard > 10000) {
-                rio.err('bash: bucle detenido por el simulador tras 10000 iteraciones\n');
+                rio.err('bash: loop stopped by simulator after 10000 iterations\n');
                 break;
               }
               this.condDepth++;
@@ -481,7 +481,6 @@ export class Session {
   }
 
   async expandHeredoc(body: string, io: ShellIO): Promise<string> {
-    const { parseInnerWord } = await import('./parser');
     const w = parseInnerWord(body.replace(/"/g, '\\"'));
     return (await this.expandWord(w, io, false))[0] ?? '';
   }
@@ -564,7 +563,7 @@ export class Session {
     }
     const suggestion = closest(name, [...Object.keys(this.commands), ...SH_BUILTINS], 2);
     io.err(`bash: ${name}: command not found\n`);
-    if (suggestion && suggestion !== name) io.err(`\x1b[2m¿Querías decir "${suggestion}"?\x1b[0m\n`);
+    if (suggestion && suggestion !== name) io.err(`\x1b[2mYou meant "${suggestion}"?\x1b[0m\n`);
     this.onCommand?.({ cmd: argv.map(shQuote).join(' '), argv, ok: false, code: 127 });
     return 127;
   }
@@ -581,7 +580,7 @@ export class Session {
     }
     const node = this.fs.getNode(abs);
     if (!viaInterpreter && node?.t === 'f' && !node.x) {
-      io.err(`bash: ${path}: Permission denied\n\x1b[2m(Dale permisos de ejecución con "chmod +x ${path}"or run it with "bash ${path}")\x1b[0m\n`);
+      io.err(`bash: ${path}: permission denied\n\x1b[2m(Grant execute permission with "chmod +x ${path}" or run it with "bash ${path}")\x1b[0m\n`);
       return 126;
     }
     const target = inCurrent ? this : this.subshell(true);
@@ -826,7 +825,6 @@ export class Session {
   }
 
   async expandArithText(src: string, io: ShellIO): Promise<string> {
-    const { parseInnerWord } = await import('./parser');
     return (await this.expandWord(parseInnerWord(src.replace(/"/g, '\\"')), io, false))[0] ?? '';
   }
 
@@ -1204,7 +1202,7 @@ export class Session {
           return this.subshell(true).run(io.stdin, { ...io, stdin: null }).catch((e) => (e instanceof ExitSignal ? e.code : Promise.reject(e)));
         }
         if (!args.length || args[0] === '-l' || args[0] === '-i') {
-          io.out('\x1b[2m(Ya estás en una sesión de bash.)\x1b[0m\n');
+          io.out('\x1b[2m(You are already in a bash session.)\x1b[0m\n');
           return 0;
         }
         const flags = args.filter((a) => /^-[ex]+$/.test(a));

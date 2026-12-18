@@ -177,7 +177,7 @@ function save() {
     if (state.notifications.length > 100) state.notifications = state.notifications.slice(0, 100);
     writeKey(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
-    console.warn('Could not close temporary folder: %s', e);
+    console.warn('Could not save the lab state.', e);
   }
 }
 

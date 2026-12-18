@@ -1,5 +1,7 @@
 # AzureLab OS
 
+**Version 3.3.0** · [Advanced networking, AKS, monitoring and recovery exercises](docs/advanced-lab.md)
+
 **Practise Azure administration and DevOps on a local simulator.** Create a virtual network, attach a VM, inspect its managed identity and compare the portal workflow with the equivalent CLI commands. The lab runs on your computer without an Azure subscription.
 
 [Quick start](#quick-start) · [First lab](#first-lab) · [Kubernetes lab](docs/kubernetes-lab.md) · [DevOps release lab](docs/devops-lab.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md)
@@ -78,6 +80,17 @@ On an existing Windows v3 installation, export a backup from **Settings → Data
 The Academy contains 13 levels, 43 lessons, 47 exercises and 13 quizzes. Each exercise checks your simulated state as you work. The interface defaults to English. Some upstream practice strings, help text and code comments remain in Spanish.
 
 ![Academy home with the learning path, progress and lesson topics](docs/images/academy.png)
+
+## Updating a 3.x checkout
+
+Export your lab from Settings and close the portal tabs. In PowerShell, open the project folder and run the following commands.
+
+```powershell
+git pull --ff-only
+.\INSTALL_AND_START.bat
+```
+
+Use the existing volume. The launcher rebuilds the simulator and backs up existing saves. After upgrading, use **Settings → Data → Recovery points** to download earlier versions of your cloud or Academy progress. See [Recovery steps](docs/advanced-lab.md#6-recover-a-previous-save).
 
 ## Where saves live
 

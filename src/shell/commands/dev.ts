@@ -764,10 +764,10 @@ async function nodeServer(ctx: CmdCtx): Promise<number> {
   const files = ctx.sess.fs.snapshot(ctx.sess.cwd, (r) => r.startsWith('node_modules/'));
   for (const l of startupLog({ files, env: ctx.sess.env })) println(ctx.io, l);
   if (detectKind(files) === 'node' && !ctx.sess.fs.exists(ctx.sess.resolve('node_modules')) && Object.keys(readPkg(ctx)?.dependencies ?? {}).length) {
-    eprintln(ctx.io, `node:internal/modules/cjs/loader:1228\n  throw err;\n  ^\n\nError: Cannot find module 'express'\n(Ejecuta "npm install" antes de arrancar la aplicación.)`);
+    eprintln(ctx.io, `node:internal/modules/cjs/loader:1228\n  throw err;\n  ^\n\nError: Cannot find module 'express'\n(Run npm install before starting the application.)`);
     return 1;
   }
-  hint(ctx.io, `La app quedaría escuchando en el puerto ${appListenPort({ files, env: ctx.sess.env })}. En el simulador, para probarla usa Docker (docker build + docker run -p) o despliégala en Azure.`);
+  hint(ctx.io, `The app would listen on port ${appListenPort({ files, env: ctx.sess.env })}. To test it, use docker build and docker run -p or deploy it in the lab.`);
   return 0;
 }
 
@@ -776,7 +776,7 @@ const nodeCmd: CommandDef = {
   async fn(argv, ctx) {
     const a = argv[1];
     if (!a) {
-      println(ctx.io, C.dim('(El REPL de Node no está disponible en el simulador.)'));
+      println(ctx.io, C.dim('(Node\'s REPL is not available in the simulator.)'));
       return 0;
     }
     if (a === '-v' || a === '--version') {
@@ -791,7 +791,7 @@ const nodeCmd: CommandDef = {
       if (lit) println(ctx.io, lit[2]);
       else if (/^[\d\s+\-*/().]+$/.test(expr)) println(ctx.io, String(safeArithmetic(expr)));
       else if (/^process\.version$/.test(expr)) println(ctx.io, 'v20.18.0');
-      else println(ctx.io, C.dim('(el simulador sólo evalúa console.log de literales o aritmética simple)'));
+      else println(ctx.io, C.dim('(the simulator only evaluates console.log of literals or simple arithmetic)'));
       return 0;
     }
     const files = ctx.sess.fs.snapshot(ctx.sess.cwd, (r) => r.startsWith('node_modules/'));
@@ -830,7 +830,7 @@ const python: CommandDef = {
       return 0;
     }
     if (!a) {
-      println(ctx.io, C.dim('(El REPL de Python no está disponible en el simulador.)'));
+      println(ctx.io, C.dim('(The Python REPL is not available in the simulator.)'));
       return 0;
     }
     const files = ctx.sess.fs.snapshot(ctx.sess.cwd);
@@ -881,7 +881,7 @@ const sqlcmd: CommandDef = {
   async fn(argv, ctx) {
     const { opts, flags } = parseFlags(argv.slice(1), ['S', 'd', 'U', 'P', 'Q', 'q', 'i', 'l', 'G']);
     if (flags.has('?') || !opts.S) {
-      println(ctx.io, 'Microsoft (R) SQL Server Command Line Tool Version 1.8.0\n\nuse: sqlcmd -S <server> -d <database> -U <user > -P <password> [-Q "consult" | -i fichero.sql]');
+      println(ctx.io, 'Microsoft (R) SQL Server Command Line Tool Version 1.8.0\n\nuse: sqlcmd -S <server> -d <database> -U <user> -P <password> [-Q "consult" | -i file.sql]');
       return opts.S ? 0 : 1;
     }
     let password = opts.P;
@@ -921,7 +921,7 @@ const sqlcmd: CommandDef = {
     }
     if (!ctx.io.prompt) return 0;
     if (opts.q) runSql(opts.q);
-    println(ctx.io, C.dim('(sqlcmd interactivo: escribe tus sentencias, "GO" para ejecutar y "exit" para salir)'));
+    println(ctx.io, C.dim('(Interactive sqlcmd. Enter SQL followed by GO on a separate line.)'));
     let buf: string[] = [];
     let n = 1;
     for (;;) {
@@ -994,21 +994,21 @@ const help: CommandDef = {
   summary: 'Shows the aid of the simulated shell',
   fn(_argv, ctx) {
     const sections: [string, string][] = [
-      ['Azure', 'az (az --help, az <grupo> --help, az find "texto")'],
-      ['Contenedores', 'docker, kubectl'],
+      ['Azure', 'az (az --help, az <group> --help, az find "text")'],
+      ['Containers', 'docker, kubectl'],
       ['IaC', 'terraform, az deployment, az bicep'],
-      ['Git y DevOps', 'git, az devops, az repos, az pipelines'],
-      ['Red', 'curl, wget, ping, nslookup, dig, nc, ssh, scp, ssh-keygen'],
-      ['Ficheros', 'ls, cd, pwd, cat, mkdir, rm, cp, mv, touch, tree, find, chmod, code/nano (editor)'],
-      ['Texto', 'echo, printf, grep, sed, awk, cut, sort, uniq, wc, head, tail, tr, jq, tee, xargs'],
-      ['Empaquetado', 'zip, unzip, tar'],
-      ['Desarrollo', 'npm, node, python3, pip, sqlcmd'],
-      ['Shell', 'variables, $(...), |, &&, ||, for, while, if, case, funciones, alias, history, source, export, set -e'],
+      ['Git and DevOps', 'git, az devops, az repos, az pipelines'],
+      ['Networking', 'curl, wget, ping, nslookup, dig, nc, ssh, scp, ssh-keygen'],
+      ['Files', 'ls, cd, pwd, cat, mkdir, rm, cp, mv, touch, tree, find, chmod, code/nano (editor)'],
+      ['Text', 'echo, printf, grep, sed, awk, cut, sort, uniq, wc, head, tail, tr, jq, tee, xargs'],
+      ['Packaging', 'zip, unzip, tar'],
+      ['Development', 'npm, node, python3, pip, sqlcmd'],
+      ['Shell', 'variables, $(...), |, &&, ||, for, while, if, case, functions, alias, history, source, export, set -e'],
     ];
-    println(ctx.io, C.bold('Azure Lab · Cloud Shell simulado (bash)') + '\n');
+    println(ctx.io, C.bold('Azure Lab · Simulated Cloud Shell (bash)') + '\n');
     for (const [k, v] of sections) println(ctx.io, `  ${C.cyan(k.padEnd(14))} ${v}`);
     println(ctx.io, `\nShortcuts: ↑/↓ history · Tab autocomplete · Ctrl+C cancel · Ctrl+L clean · Ctrl+A/E start/end of line`);
-    println(ctx.io, `The examples of the laboratories are: ${C.boldBlue('~/samples')}.`);
+    println(ctx.io, `Find the sample projects in ${C.boldBlue('~/samples')}.`);
     return 0;
   },
 };
@@ -1018,7 +1018,7 @@ const stub = (name: string, msg: string): CommandDef => ({ fn: (_a, ctx) => (epr
 const sudoCloud: CommandDef = {
   fn: (_a, ctx) => {
     eprintln(ctx.io, 'sudo: The "no new privileges" flag is set, which prevents sudo from running as root.\nsudo: If sudo is running in a container, you may need to adjust the container configuration to disable the flag.');
-    hint(ctx.io, 'En Cloud Shell no tienes privilegios de root. Para practicar administración de Linux, crea una VM y conéctate con ssh.');
+    hint(ctx.io, 'In Cloud Shell you have no root privileges. To practice Linux administration, create a VM and connect with ssh.');
     return 1;
   },
 };
@@ -1026,7 +1026,7 @@ const sudoCloud: CommandDef = {
 const aptCloud: CommandDef = {
   fn: (_a, ctx) => {
     eprintln(ctx.io, 'E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?');
-    hint(ctx.io, 'Cloud Shell ya trae las herramientas habituales (az, kubectl, terraform, docker...). Para instalar paquetes usa una VM.');
+    hint(ctx.io, 'Cloud Shell already brings the usual tools (az, kubectl, terraform, docker...). To install packages use a VM.');
     return 100;
   },
 };
@@ -1060,12 +1060,12 @@ export const DEV_COMMANDS: Record<string, CommandDef> = {
   'apt-get': aptCloud,
   open: openCmd,
   'xdg-open': openCmd,
-  helm: stub('helm', 'no está disponible en el simulador (usa kubectl apply con manifiestos).'),
-  pwsh: stub('pwsh', 'PowerShell no está disponible en este Cloud Shell simulado; usa bash y az.'),
-  powershell: stub('powershell', 'PowerShell no está disponible en este Cloud Shell simulado; usa bash y az.'),
+  helm: stub('helm', 'is not available in the simulator (use kubectl apply with manifests).'),
+  pwsh: stub('pwsh', 'PowerShell is not available in this simulated Cloud Shell; use bash and az.'),
+  powershell: stub('powershell', 'PowerShell is not available in this simulated Cloud Shell; use bash and az.'),
   dotnet: { fn: (argv, ctx) => (println(ctx.io, argv[1] === '--version' ? '8.0.403' : C.dim(`(dotnet ${argv.slice(1).join(' ')}: simulado)`)), 0) },
   java: { fn: (argv, ctx) => (println(ctx.io, 'openjdk version "17.0.12" 2024-07-16'), 0) },
-  mvn: stub('mvn', 'Maven no está disponible en el simulador.'),
+  mvn: stub('mvn', 'Maven is not available in the simulator.'),
   go: { fn: (argv, ctx) => (println(ctx.io, argv[1] === 'version' ? 'go version go1.23.2 linux/amd64' : C.dim('(go: simulado)')), 0) },
   bicep: { fn: (argv, ctx) => ctx.sess.dispatch(['az', 'bicep', ...argv.slice(1)], ctx.io) },
 };

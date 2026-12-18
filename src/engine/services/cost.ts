@@ -79,7 +79,7 @@ export function checkBudgets(s: CloudState = getState()) {
         b.notified.push(th);
         notify({ title: `Budget "${b.name}" to ${th}%`, message: `Cumulative expenditure ${spent.toFixed(2)} $ of ${b.amount} $.`, level: th >= 100 ? 'error' : 'warning', link: '/cost' });
         for (const to of b.contactEmails) {
-          s.emails.unshift({ id: guid(), to, subject: `Alerta de presupuesto: ${b.name} ha alcanzado el ${th}%`, body: `El gasto acumulado (${spent.toFixed(2)} $) ha superado el ${th}% del presupuesto de ${b.amount} $.\nÁmbito: ${b.scope}`, time: nowIso(), read: false });
+          s.emails.unshift({ id: guid(), to, subject: `Budget alert: ${b.name} has reached ${th}%`, body: `Cumulative expenditure (${spent.toFixed(2)} $) exceeded ${th}% of the budget of ${b.amount} $.\nScope: ${b.scope}`, time: nowIso(), read: false });
           bus.emit('email', { to });
         }
       }

@@ -151,11 +151,29 @@ function NodePools({ r }: { r: Resource }) {
 }
 
 function ClusterConfig({ r }: { r: Resource }) {
-  useCloud();
+  const workspaces=useCloud().resources.filter(x=>x.type.toLowerCase()==='microsoft.operationalinsights/workspaces' && x.subscriptionId===r.subscriptionId);
+  const agent=r.properties.addonProfiles?.omsagent;
+  const linked=workspaces.find(x=>agent?.enabled && x.id===agent.config?.logAnalyticsWorkspaceResourceID);
+  const [workspace,select]=useState('');
+  const id=workspaces.find(x=>x.id===workspace)?.id ?? linked?.id ?? workspaces[0]?.id;
   const cur = r.properties.kubernetesVersion;
   const newer = K8S_VERSIONS.filter((v) => v.localeCompare(cur, undefined, { numeric: true }) > 0);
   return (
     <>
+      <h3>Container monitoring</h3>
+      <p>Connect Log Analytics to inspect pod warnings, restarts and container logs in the lab.</p>
+      <div className="btn-row">
+        <select className="input" aria-label="Monitoring workspace" value={id ?? ''} onChange={e=>select(e.target.value)}>
+          {!workspaces.length && <option value="">Create a Log Analytics workspace first</option>}
+          {workspaces.map(w=><option key={w.id} value={w.id}>{w.name} ({w.resourceGroup})</option>)}
+        </select>
+        {id && id!==linked?.id && <button className="btn primary" onClick={()=>portalAction('Enable monitoring',
+          ['aks','enable-addons',...gn(r),'--addons','monitoring','--workspace-resource-id',id],{subscription:r.subscriptionId})}>Enable monitoring</button>}
+        {agent?.enabled && <button className="btn" onClick={()=>portalAction('Disable monitoring',
+          ['aks','disable-addons',...gn(r),'--addons','monitoring'],{subscription:r.subscriptionId})}>Disable monitoring</button>}
+        {linked && <a href={resourceHref(linked.id,'logs')}>Open container logs</a>}
+      </div>
+      <h3>Cluster upgrades</h3>
       <Props rows={[['Kubernetes version', cur], ['Updates available', newer.join(', ') || 'None']]} />
       <div className="btn-row" style={{ marginTop: 12 }}>
         {newer.slice(0, 1).map((v) => (

@@ -226,13 +226,13 @@ You can also do this from DevOps portal: **New project** → **Repos** → *Impo
       minutes: 8,
       scenario: 'Update the greeting in `server.js` to identify the maintainer, then upload the change.',
       steps: [
-        { id: 'edit', title: 'Change the message from server.js to your local clone', check: (c) => { const p = Object.keys(c.s.gitLocal).find((x) => /\/lab-devops$/i.test(x)); const f = p ? c.file(`${p}/server.js`) : null; return f && !f.includes('"Hola desde Azure Lab v1"') ? true : 'server.js continues with the original message.'; } },
+        { id: 'edit', title: 'Change the message from server.js to your local clone', check: (c) => { const p = Object.keys(c.s.gitLocal).find((x) => /\/lab-devops$/i.test(x)); const f = p ? c.file(`${p}/server.js`) : null; return f && !f.includes('"Hello from Azure Lab v1"') && !f.includes('"Hola desde Azure Lab v1"') ? true : 'server.js continues with the original message.'; } },
         { id: 'commit', title: 'Make a commit with a descriptive message', check: (c) => c.ran(/git commit/) || 'Run git add and git commit -m "..."' },
         { id: 'push', title: 'Turn it up with git push and check in Repos > Committees', check: (c) => { const r = repo(c); if (!r) return false; const head = r.commits[r.branches[r.defaultBranch]]; return head && !head.message.startsWith('Importado') && new Date(head.date).getTime() >= c.since - 1000 ? true : 'The last commit of main in Azure Repos is still that of import.'; } },
       ],
       solution: `\`\`\`bash
 cd ~/lab-devops
-sed -i 's/Hola desde Azure Lab v1/Hola desde Azure Lab · mantenido por {{name}}/' server.js
+sed -i 's/Azure Lab v1/Azure Lab · maintained by {{name}}/' server.js
 git status
 git add server.js
 git commit -m "Personaliza el saludo de la portada"
@@ -434,7 +434,7 @@ With what identity does the pipeline display in Azure? With a **service connecti
   dependsOn: Build
   jobs:
   - deployment: DeployWeb
-    environment: dev            # entorno: historial y aprobaciones
+    environment: dev            # environment history and approvals
     strategy:
       runOnce:
         deploy:
@@ -622,7 +622,7 @@ APP=app-cd-$RANDOM
 az webapp create -g rg-nivel11 -p plan-cd -n $APP --runtime "NODE:20-lts"
 \`\`\`
 1. DevOps Portal → **Project Settings → Service Connections → New**: Azure Resource Manager, *Application Registration (automatic)*, scope **Resource Group** = rg-nivel11, name \`sc-azure-lab\`.
-2. In your clone, edit \`azure-pipelines.yml\`: \`webAppName: '<tu app>'\` and upload it (rama + PR if main is protected).
+2. In your clone, edit \`azure-pipelines.yml\`: \`webAppName: '<your app>'\` and upload it (branch and PR if main is protected).
 3. **Pipelines → New channeling** → lab-devops → *existing YAML file* → \`/azure-pipelines.yml\` → **Save and execute**.
 
 \`\`\`bash
@@ -644,11 +644,11 @@ curl https://$APP.azurewebsites.net
         { id: 'wait', title: 'Run the pipeline and observe the "Waiting for approval" phase', check: (c) => (recentRuns(c, proj(c)).some((r) => r.stages.some((s) => s.approval?.environment?.toLowerCase() === 'prod')) ? true : 'No recent execution has requested approval for prod.') },
         { id: 'approve', title: 'Approves deployment and leaves implementation to end well', check: (c) => (recentRuns(c, proj(c)).some((r) => ok(r) && r.stages.some((s) => s.approval?.status === 'approved')) ? true : 'There is no execution approved and completed correctly.') },
       ],
-      solution: `Adds at the end of \`azure-pipelines.yml\` (rama + PR):
+      solution: `Adds at the end of \`azure-pipelines.yml\` (branch and PR):
 
 \`\`\`yaml
   - stage: DeployProd
-    displayName: 'Producción'
+    displayName: 'Production'
     dependsOn: Deploy
     jobs:
       - deployment: Prod
@@ -690,7 +690,7 @@ In **Pipelines → Environments** creates \`prod\` and marks *Require approval*.
       solution: `\`\`\`bash
 az pipelines variable create --pipeline-name ci --name apiKey --value "sk-12345-secreto" --secret true
 \`\`\`
-And in the YAML (rama + PR):
+And in the YAML (branch and PR):
 
 \`\`\`yaml
 - script: |

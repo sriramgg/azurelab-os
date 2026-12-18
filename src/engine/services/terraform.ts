@@ -102,7 +102,7 @@ function loadConfig(io: TfIO): Config {
           cfg.outputs.set(lbl[0], b);
           break;
         case 'module':
-          throw new TfError('Unsupported block type', 'Los módulos todavía no están soportados por el simulador.', { file: f, line: b.line });
+          throw new TfError('Unsupported block type', 'The modules are not yet supported by the simulator.', { file: f, line: b.line });
         default:
           throw new TfError('Unsupported block type', `Blocks of type "${b.type}" are not expected here.`, { file: f, line: b.line });
       }
@@ -205,7 +205,7 @@ function stateStore(cfg: Config, io: TfIO, auth: Auth | null): StateStore {
       },
     };
   }
-  if (be.type !== 'azurerm') throw new TfError('Unsupported backend type', `There is no backend type named "${be.type}" en el simulador (usa "local" o "azurerm").`);
+  if (be.type !== 'azurerm') throw new TfError('Unsupported backend type', `There is no backend type named "${be.type}" in the simulator (use "local" or "bluerm").`);
   const { storage_account_name: acct, container_name: container, key } = be.attrs;
   if (!acct || !container || !key) throw new TfError('Missing required argument', 'The backend "azurerm" requires storage_account_name, container_name and key.');
   const principal = auth?.principal ?? io.cliPrincipal;
@@ -249,7 +249,7 @@ function providerAuth(cfg: Config, io: TfIO, sc: EvalScope, needed: boolean): Au
   const p = cfg.providers.find((x) => x.labels[0] === 'azurerm');
   if (usesAzurerm && !p) {
     // Terraform crea una configuración vacía implícita, y azurerm exige "features"
-    throw new TfError('Missing required argument', 'The argument "features" is required, but no definition was found. (Añade un bloque provider "azurerm" { features {} })');
+    throw new TfError('Missing required argument', 'The argument "features" is required, but no definition was found.');
   }
   if (!p) return null;
   const features = p.body.blocks.find((b) => b.type === 'features');
@@ -270,7 +270,7 @@ function providerAuth(cfg: Config, io: TfIO, sc: EvalScope, needed: boolean): Au
   if (!subscriptionId) {
     throw new TfError(
       'subscription ID could not be determined and was not specified',
-      'azurerm 4.x requiere el ID de suscripción. Defínelo en el bloque provider ("subscription_id = ...") o exporta la variable:\n  export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)',
+      'azurerm 4.x requires a subscription ID. Specify it in the provider block ("subscription_id = ...") or export the environment variable.\n  export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)',
     );
   }
   if (!s.subscriptions.some((x) => ciEq(x.id, subscriptionId))) throw new TfError('building account', `Subscription "${subscriptionId}" was not found in tenant ${s.tenant.id}.`);
@@ -345,7 +345,7 @@ function genericArm(spec: {
       if (existing && !ctx.ownedIds.has(existing.id.toLowerCase())) {
         throw new TfError(
           `A resource with the ID "${existing.id}" already exists - to be managed via Terraform this resource needs to be imported into the State.`,
-          `Please see the resource documentation for "${spec.type}" for more information.\n(Usa "terraform import <dirección> ${existing.id}")`,
+          `Please see the resource documentation for "${spec.type}" for more information.\n(Use "terraform import <address> ${existing.id}")`,
         );
       }
       const res = await armPut(ctx, { type: spec.type, ...spec.build(cfg, ctx) }, rg);
@@ -454,7 +454,7 @@ const SCHEMAS: Record<string, Schema> = {
     async create(cfg, ctx) {
       const existing = findRg(ctx.auth.subscriptionId, cfg.name);
       if (existing && !ctx.ownedIds.has(existing.id.toLowerCase())) {
-        throw new TfError(`A resource with the ID "${existing.id}" already exists - to be managed via Terraform this resource needs to be imported into the State.`, `Please see the resource documentation for "azurerm_resource_group" for more information.\n(Usa "terraform import azurerm_resource_group.<nombre> ${existing.id}")`);
+        throw new TfError(`A resource with the ID "${existing.id}" already exists - to be managed via Terraform this resource needs to be imported into the State.`, `Please see the resource documentation for "azurerm_resource_group" for more information.\n(Use "terraform import azurerm_resource_group.<name> ${existing.id}")`);
       }
       const rg = createResourceGroup(cfg.name, cfg.location, tags(cfg.tags), { principal: ctx.auth.principal, subscriptionId: ctx.auth.subscriptionId });
       return { ...cfg, id: rg.id, location: rg.location, tags: cfg.tags ?? {} };
@@ -819,7 +819,7 @@ const SCHEMAS: Record<string, Schema> = {
         const sec = setSecret(vault.name, c.name, String(c.value), { principal: ctx.auth.principal, contentType: c.content_type });
         return { ...c, id: sec.id, version: sec.id.split('/').pop(), versionless_id: `${vault.properties.vaultUri}secrets/${c.name}`, resource_id: `${vault.id}/secrets/${c.name}` };
       } catch (e: any) {
-        throw new TfError(`checking for presence of existing Secret "${c.name}" (Key Vault "${vault.properties.vaultUri}")`, `keyvault.BaseClient#GetSecret: Failure responding to request: StatusCode=403 -- Original Error: autorest/azure: Service returned an error. Status=403 Code="Forbidden" Message="${(e?.message ?? '').split('\n')[0]}"\n\n(Pista: el principal con el que ejecutas Terraform necesita un rol como "Key Vault Secrets Officer" en el almacén.)`);
+        throw new TfError(`checking for presence of existing Secret "${c.name}" (Key Vault "${vault.properties.vaultUri}")`, `keyvault.BaseClient#GetSecret: Failure responding to request: StatusCode=403 -- Original Error: autorest/azure: Service returned an error. Status=403 Code="Forbidden" Message="${(e?.message ?? '').split('\n')[0]}"\n\n(The Terraform identity needs a role such as Key Vault Secrets Officer on this vault.)`);
       }
     },
     read(st) {
@@ -893,7 +893,7 @@ const SCHEMAS: Record<string, Schema> = {
         const ra = createRoleAssignment({ assignee: c.principal_id, role, scope: c.scope }, ctx.auth.principal);
         return { ...c, id: ra.id, principal_type: ra.principalType, role_definition_id: ra.roleDefinitionId, role_definition_name: ra.roleDefinitionName };
       } catch (e: any) {
-        if (e?.code === 'RoleAssignmentExists') throw new TfError('unexpected status 409 (409 Conflict) with error: RoleAssignmentExists: The role assignment already exists.', 'Ya existe esa asignación fuera de Terraform: impórtala o elimínala.');
+        if (e?.code === 'RoleAssignmentExists') throw new TfError('unexpected status 409 (409 Conflict) with error: RoleAssignmentExists: The role assignment already exists.', 'There is already that assignment outside of Terraform: import it or eliminate it.');
         throw e;
       }
     },
@@ -1126,7 +1126,7 @@ class Engine {
           }
           return applySteps(this.dataVals[key], steps.slice(2));
         }
-        if (root === 'each') throw new TfError('Unsupported "for_each"', 'for_each todavía no está soportado por el simulador; usa count.', { line });
+        if (root === 'each') throw new TfError('Unsupported "for_each"', 'for_each is not yet supported by the simulator; use count.', { line });
         const key = `${root}.${attr}`;
         if (!this.cfg.resources.has(key)) throw new TfError('Reference to undeclared resource', `A managed resource "${root}" "${attr}" has not been declared in the root module.`, { line });
         const v = this.values[key];
@@ -1139,7 +1139,7 @@ class Engine {
   readData(key: string) {
     const b = this.cfg.data.get(key)!;
     const fn = DATA_SOURCES[b.labels[0]];
-    if (!fn) throw new TfError('Invalid data source', `The provider hashicorp/azurerm does not support data source "${b.labels[0]}" (en el simulador).`, { file: b.file, line: b.line });
+    if (!fn) throw new TfError('Invalid data source', `The provider hashicorp/azurerm does not support data source "${b.labels[0]}" (in the simulator).`, { file: b.file, line: b.line });
     const cfg = blockToObject(b.body, this.scope());
     this.dataVals[key] = fn(cfg, { auth: this.auth, io: this.io });
   }
@@ -1286,7 +1286,7 @@ class Engine {
         const b = this.cfg.resources.get(key)!;
         const [type, name] = key.split('.');
         const schema = SCHEMAS[type];
-        if (!schema) throw new TfError('Invalid resource type', `The provider hashicorp/${type.split('_')[0]} does not support resource type "${type}" (o el simulador aún no lo implementa).`, { file: b.file, line: b.line });
+        if (!schema) throw new TfError('Invalid resource type', `The provider hashicorp/${type.split('_')[0]} does not support resource type "${type}" (or the simulator is not yet implemented).`, { file: b.file, line: b.line });
         const countExpr = b.body.attrs.count;
         const count = countExpr ? Number(evalHcl(countExpr.expr, this.scope())) : undefined;
         if (count !== undefined && (isNaN(count) || isUnknown(count))) throw new TfError('Invalid count argument', 'The "count" value depends on resource attributes that cannot be determined until apply.', { file: b.file, line: countExpr!.line });
@@ -1610,7 +1610,7 @@ export async function terraformCommand(argv: string[], io: TfIO): Promise<number
       io.out(color('1', 'Initializing provider plugins...'));
       for (const [name, info] of Object.entries(req)) {
         const ver = PROVIDER_VERSIONS[name];
-        if (!ver) throw new TfError('Failed to query available provider packages', `Could not retrieve the list of available versions for provider ${info.source}: provider registry registry.terraform.io does not have a provider named registry.terraform.io/${info.source} (en el simulador sólo están disponibles: azurerm, random).`);
+        if (!ver) throw new TfError('Failed to query available provider packages', `Could not retrieve the list of available versions for provider ${info.source}: provider registration register.terraform.io does not have a provider named registry.terraform.io/${info.source} (only available in the simulator: azuerm, random).`);
         if (io.files.exists(`.terraform/providers/registry.terraform.io/hashicorp/${name}`)) io.out(`- Reusing previous version of ${info.source} from the dependency lock file`);
         else {
           io.out(`- Finding ${info.source} versions matching "${info.version ?? '*'}"...`);

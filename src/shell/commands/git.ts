@@ -786,7 +786,7 @@ const git: CommandDef = {
           repo.upstream[branch] = `${remote}/${branch}`;
           println(io, `branch '${branch}' set up to track '${remote}/${branch}'.`);
         }
-        for (const r of res.triggered) println(io, C.dim(`remote: (Azure Lab) El pipeline "${r.pipelineName}" se ha puesto en cola: ejecución ${r.buildNumber}`));
+        for (const r of res.triggered) println(io, C.dim(`remote: (Azure Lab) Pipeline "${r.pipelineName}" has been queued up: ${r.buildNumber} execution`));
         changed();
         return 0;
       }
@@ -901,7 +901,7 @@ const git: CommandDef = {
         return 0;
       }
       case 'stash':
-        eprintln(io, 'git stash no está disponible en el simulador; haz commit en una rama temporal.');
+        eprintln(io, 'git stash is not available in the simulator; commit beam in a temporary branch.');
         return 1;
     }
     eprintln(io, `git: '${sub}' is not a git command. See 'git --help'.`);

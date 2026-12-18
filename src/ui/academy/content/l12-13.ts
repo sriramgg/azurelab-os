@@ -152,7 +152,7 @@ az policy assignment create -n solo-europa --policy e56962a6-4747-49cd-b67b-bf8b
 az graph query -q "Resources | summarize total = count() by type | order by total desc" -o table
 \`\`\`
 
-- \`type\` and \`resourceGroup\` come in **minuscules**: compares with \`=~\` (without distinguishing capitals).
+- \`type\` and \`resourceGroup\` come in **lowercase letters**: compares with \`=~\` (without distinguishing capitals).
 - Enter the JSON with stitches or brackets: \`properties.hardwareProfile.vmSize\`, \`tags['entorno']\`.
 
 \`\`\`bash

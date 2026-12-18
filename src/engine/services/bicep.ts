@@ -284,7 +284,7 @@ class Parser {
           break;
         }
         case 'module':
-          this.err('Los módulos (module) todavía no están soportados por el simulador. Pon los recursos en un único fichero.', 'SIM001');
+          this.err('Modules (module) are not yet supported by the simulator. Put resources in a single file.', 'SIM001');
           break;
         case 'metadata':
         case 'import':
@@ -805,7 +805,7 @@ export function compileBicep(src: string): BicepCompileResult {
   for (const s of stmts) {
     if (s.k === 'targetScope') {
       const v = isConst(s.value) ? constVal(s.value) : '';
-      if (v !== 'resourceGroup') throw new BicepError(s.line, 1, 'SIM002', `El simulador sólo admite targetScope = 'resourceGroup' (encontrado '${v}').`);
+      if (v !== 'resourceGroup') throw new BicepError(s.line, 1, 'SIM002', `The simulator only supports targetScope = 'resourceGroup' (found '${v}').`);
     }
     if (s.k === 'param') {
       const secure = s.decorators.some((d) => d.name === 'secure');

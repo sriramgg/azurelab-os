@@ -2,7 +2,7 @@
 import type { CloudState, Resource } from '../types';
 import { registerProvider, baseResource, type ArmInput, type BuildCtx } from '../registry';
 import { ArmError } from '../errors';
-import { cidrContains, cidrOverlap, ciEq, guid, intToIp, ipToInt, macFromSeed, parseCidr, randomPublicIp } from '../util';
+import { cidrContains, cidrOverlap, ciEq, guid, intToIp, ipToInt, isValidIp, macFromSeed, parseCidr, randomPublicIp } from '../util';
 import { isWithinScope } from '../ids';
 import { getState } from '../store';
 
@@ -100,6 +100,10 @@ export function normalizeSecurityRule(nsgId: string, raw: any) {
   if (!Number.isInteger(priority) || priority < 100 || priority > 4096) {
     throw new ArmError('SecurityRuleInvalidPriority', `Security rule ${name} has invalid Priority. Value provided: ${p.priority}. Allowed range 100-4096.`);
   }
+  for (const [field, allowed] of Object.entries({direction: ['Inbound','Outbound'], access: ['Allow','Deny']})) {
+    if (p[field] != null && !allowed.some(value => ciEq(value, String(p[field]))))
+      throw new ArmError('InvalidRequestFormat', `Invalid ${field} on rule ${name}. Choose ${allowed.join(' or ')}.`);
+  }
   const dir = ciEq(p.direction, 'Outbound') ? 'Outbound' : 'Inbound';
   const access = ciEq(p.access, 'Deny') ? 'Deny' : 'Allow';
   let protocol = String(p.protocol ?? '*');
@@ -110,6 +114,10 @@ export function normalizeSecurityRule(nsgId: string, raw: any) {
   const dst = asList(p.destinationAddressPrefixes?.length ? p.destinationAddressPrefixes : p.destinationAddressPrefix ?? '*');
   const sport = asList(p.sourcePortRanges?.length ? p.sourcePortRanges : p.sourcePortRange ?? '*');
   const dport = asList(p.destinationPortRanges?.length ? p.destinationPortRanges : p.destinationPortRange ?? '*');
+  for (const prefix of [...src, ...dst]) {
+    if ((prefix.includes('/') && !parseCidr(prefix)) || (/^[0-9.]+$/.test(prefix) && !isValidIp(prefix)))
+      throw new ArmError('InvalidAddressPrefixFormat', `Invalid address prefix '${prefix}' on rule ${name}.`);
+  }
   for (const port of [...sport, ...dport]) {
     if (!validPort(port)) throw new ArmError('SecurityRuleInvalidPortRange', `Security rule ${name} has invalid Port range. Value provided: ${port}. Value should be an integer OR integer range with '-' delimiter. Valid range 0-65535.`);
   }
@@ -240,8 +248,15 @@ registerProvider({
     const subnets = rawSubnets.map((sn) => normalizeSubnet(ctx.id, sn, ctx.state));
     validateVnetLayout(input.name, prefixes, subnets);
     if (ex) {
-      // no se pueden eliminar subredes en uso
+      for (const link of ex.properties.virtualNetworkPeerings ?? []) {
+        const remote = ctx.state.resources.find(r => ciEq(r.id,link.properties.remoteVirtualNetwork?.id));
+        if (remote?.properties.addressSpace?.addressPrefixes.some((b: string) => prefixes.some(a => cidrOverlap(a,b))))
+          throw new ArmError('VnetAddressSpacesOverlap', 'Address space overlaps with peered network ' + remote.name + '.');
+      }
       for (const old of ex.properties.subnets ?? []) {
+        const replacement = subnets.find(sn => ciEq(sn.name, old.name));
+        if (replacement && replacement.properties.addressPrefix !== old.properties.addressPrefix && nicsInSubnet(old.id,ctx.state).length)
+          throw new ArmError('InUseSubnetCannotBeUpdated', 'Remove the network interfaces before changing subnet ' + old.name + '.');
         if (!subnets.some((sn) => ciEq(sn.name, old.name)) && nicsInSubnet(old.id, ctx.state).length) {
           throw new ArmError('InUseSubnetCannotBeDeleted', `Subnet ${old.name} is in use by ${nicsInSubnet(old.id, ctx.state)[0].id}/ipConfigurations/ipconfig1 and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.`);
         }
@@ -347,7 +362,7 @@ registerProvider({
   essentials(res, s) {
     const a = nsgAssociations(res, s);
     return [
-      ['Custom Security Rules', `${(res.properties.securityRules ?? []).filter((r: any) => r.properties.direction === 'Inbound').length} entry, ${(res.properties.securityRules ?? []).filter((r: any) => r.properties.direction === 'Outbound').length} exit`],
+      ['Custom Security Rules', `${(res.properties.securityRules ?? []).filter((r: any) => r.properties.direction === 'Inbound').length} inbound, ${(res.properties.securityRules ?? []).filter((r: any) => r.properties.direction === 'Outbound').length} outbound`],
       ['Associated with', `${a.subnets.length} subnets, ${a.networkInterfaces.length} Network interfaces`],
     ];
   },
@@ -554,12 +569,12 @@ registerProvider({
 
 export const CLOUD_SHELL_IP = '20.31.118.42';
 
-function addressMatches(prefix: string, sourceIp: string, sourceTag: 'Internet' | 'VirtualNetwork'): boolean {
+function addressMatches(prefix: string, sourceIp: string, sourceTag: 'Internet' | 'VirtualNetwork' | 'AzureLoadBalancer'): boolean {
   const p = prefix.trim();
   if (p === '*' || ciEq(p, 'Any')) return true;
   if (ciEq(p, 'Internet')) return sourceTag === 'Internet';
   if (ciEq(p, 'VirtualNetwork')) return sourceTag === 'VirtualNetwork';
-  if (ciEq(p, 'AzureLoadBalancer')) return false;
+  if (ciEq(p, 'AzureLoadBalancer')) return sourceTag === 'AzureLoadBalancer';
   if (p.includes('/')) {
     const c = parseCidr(p);
     if (!c) return false;
@@ -586,23 +601,27 @@ export interface NsgDecision {
   stage: 'subnet' | 'nic';
 }
 
-export function evaluateNsg(nsg: Resource, port: number, protocol: 'Tcp' | 'Udp', sourceIp: string, sourceTag: 'Internet' | 'VirtualNetwork', stage: 'subnet' | 'nic'): NsgDecision {
+export function evaluateNsg(nsg: Resource, port: number, protocol: 'Tcp' | 'Udp', sourceIp: string, sourceTag: 'Internet' | 'VirtualNetwork' | 'AzureLoadBalancer', stage: 'subnet' | 'nic',
+  destinationIp = '', direction: 'Inbound' | 'Outbound' = 'Inbound', sourcePort = 49152): NsgDecision {
   const rules = [...(nsg.properties.securityRules ?? []), ...(nsg.properties.defaultSecurityRules ?? [])]
-    .filter((r: any) => r.properties.direction === 'Inbound')
+    .filter((r: any) => r.properties.direction === direction)
     .sort((a: any, b: any) => a.properties.priority - b.properties.priority);
   for (const r of rules) {
     const pr = r.properties;
     if (pr.protocol !== '*' && !ciEq(pr.protocol, protocol)) continue;
     if (!ruleValues(r, 'sourceAddressPrefix').some((x) => addressMatches(x, sourceIp, sourceTag))) continue;
+    if (!ruleValues(r, 'destinationAddressPrefix').some(x => addressMatches(x, destinationIp, 'VirtualNetwork'))) continue;
+    if (!ruleValues(r, 'sourcePortRange').some(x => portMatches(x, sourcePort))) continue;
     if (!ruleValues(r, 'destinationPortRange').some((x) => portMatches(x, port))) continue;
     return { allowed: pr.access === 'Allow', nsg, rule: r.name, priority: pr.priority, stage };
   }
-  return { allowed: false, nsg, rule: 'DenyAllInBound', priority: 65500, stage };
+  return { allowed: false, nsg, rule: direction === 'Inbound' ? 'DenyAllInBound' : 'DenyAllOutBound', priority: 65500, stage };
 }
 
 /** Evalúa si el tráfico entrante desde Internet puede llegar a una NIC por un puerto. */
-export function inboundAllowed(nic: Resource, port: number, protocol: 'Tcp' | 'Udp' = 'Tcp', sourceIp = CLOUD_SHELL_IP, s: CloudState = getState()): { allowed: boolean; decisions: NsgDecision[]; reason: string } {
+export function inboundAllowed(nic: Resource, port: number, protocol: 'Tcp' | 'Udp' = 'Tcp', sourceIp = CLOUD_SHELL_IP, s: CloudState = getState(), sourceTag: 'Internet'|'VirtualNetwork'|'AzureLoadBalancer'='Internet'): { allowed: boolean; decisions: NsgDecision[]; reason: string } {
   const decisions: NsgDecision[] = [];
+  const destination = nic.properties.ipConfigurations?.[0]?.properties?.privateIPAddress;
   const subnetId = nic.properties.ipConfigurations?.[0]?.properties?.subnet?.id;
   const sn = subnetId ? findSubnet(subnetId, s) : undefined;
   const subnetNsgId = sn?.subnet.properties.networkSecurityGroup?.id;
@@ -610,16 +629,17 @@ export function inboundAllowed(nic: Resource, port: number, protocol: 'Tcp' | 'U
   const subnetNsg = subnetNsgId ? s.resources.find((r) => ciEq(r.id, subnetNsgId)) : undefined;
   const nicNsg = nicNsgId ? s.resources.find((r) => ciEq(r.id, nicNsgId)) : undefined;
   if (!subnetNsg && !nicNsg) {
+    if (sourceTag === 'VirtualNetwork') return {allowed:true,decisions,reason:'Private path without attached NSGs.'};
     // Con IP pública Standard, sin NSG el tráfico entrante está bloqueado por defecto (seguro por defecto).
     return { allowed: false, decisions, reason: 'The standard public IP is secure by default: without a NSG that allows, all incoming traffic is blocked.' };
   }
   if (subnetNsg) {
-    const d = evaluateNsg(subnetNsg, port, protocol, sourceIp, 'Internet', 'subnet');
+    const d = evaluateNsg(subnetNsg, port, protocol, sourceIp, sourceTag, 'subnet', destination);
     decisions.push(d);
     if (!d.allowed) return { allowed: false, decisions, reason: `Blocked by the rule "${d.rule}" (priority ${d.priority}) of the NSG "${subnetNsg.name}" associated with the subnet.` };
   }
   if (nicNsg) {
-    const d = evaluateNsg(nicNsg, port, protocol, sourceIp, 'Internet', 'nic');
+    const d = evaluateNsg(nicNsg, port, protocol, sourceIp, sourceTag, 'nic', destination);
     decisions.push(d);
     if (!d.allowed) return { allowed: false, decisions, reason: `Blocked by the rule "${d.rule}" (priority ${d.priority}) of the NSG "${nicNsg.name}" associated with the network interface.` };
   }
@@ -633,7 +653,7 @@ export function vnetOfSubnetId(subnetId: string): string {
 export function peeringBetween(a: Resource, b: Resource): boolean {
   const ab = (a.properties.virtualNetworkPeerings ?? []).find((p: any) => ciEq(p.properties.remoteVirtualNetwork?.id, b.id));
   const ba = (b.properties.virtualNetworkPeerings ?? []).find((p: any) => ciEq(p.properties.remoteVirtualNetwork?.id, a.id));
-  return !!ab && !!ba && ab.properties.peeringState === 'Connected';
+  return [ab,ba].every(link => link?.properties.peeringState === 'Connected' && link.properties.allowVirtualNetworkAccess !== false);
 }
 
 export function isInScope(id: string, scope: string) {

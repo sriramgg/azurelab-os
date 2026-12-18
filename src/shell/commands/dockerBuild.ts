@@ -99,7 +99,7 @@ export function buildImage(o: BuildOptions): BuiltImage {
   const context = o.fs.snapshot(o.contextDir, (rel) => ignore(rel) || rel.startsWith('.git/'));
   const instrs = parseDockerfile(df);
   if (!instrs.length || instrs[0].instr !== 'FROM' && !(instrs[0].instr === 'ARG' && instrs.some((x) => x.instr === 'FROM'))) {
-    throw new BuildError('ERROR: failed to solve: dockerfile parse error: no build stage in current context (falta la instrucción FROM)');
+    throw new BuildError('ERROR: failed to solve: dockerfile parse error: no build stage in current context (FROM statement missing)');
   }
   const stages: Stage[] = [];
   let cur: Stage | null = null;
@@ -182,7 +182,7 @@ export function buildImage(o: BuildOptions): BuiltImage {
           }
           if (!matched) {
             throw new BuildError(`ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref ${shortHash(s0, 12)}::${shortHash(s0 + 'x', 12)}: "/${pat}": not found
-(El fichero "${s0}" no existe en el contexto de compilación o está excluido por .dockerignore.)`);
+(The file "${s0}" is missing from the build context or excluded by .dockerignore.)`);
           }
         }
         break;
@@ -196,7 +196,7 @@ export function buildImage(o: BuildOptions): BuiltImage {
           } catch {
             throw new BuildError(`ERROR: failed to solve: process "/bin/sh -c ${a}" did not complete successfully: exit code: 1\nnpm ERR! code EJSONPARSE`);
           }
-          if (!cur!.files[normAbs(`${cur!.workdir}/package.json`)]) throw new BuildError(`ERROR: failed to solve: process "/bin/sh -c ${a}" did not complete successfully: exit code: 254\nnpm ERR! enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/app/package.json'\n(¿Has copiado package.json antes de ejecutar npm install?)`);
+          if (!cur!.files[normAbs(`${cur!.workdir}/package.json`)]) throw new BuildError(`ERROR: failed to solve: process "/bin/sh -c ${a}" did not complete successfully: exit code: 254\nnpm ERR! enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/app/package.json'\n(Have you copied package.json before running npm install?)`);
           o.onStep?.(`#${n + 1} added ${deps * 32 + 7} packages, and audited ${deps * 32 + 8} packages in 3s`);
         } else if (/pip install/.test(a)) o.onStep?.(`#${n + 1} Successfully installed flask-3.0.3 gunicorn-23.0.0`);
         else if (/exit 1|false$/.test(a)) throw new BuildError(`ERROR: failed to solve: process "/bin/sh -c ${a}" did not complete successfully: exit code: 1`);

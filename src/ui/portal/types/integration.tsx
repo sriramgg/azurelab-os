@@ -381,7 +381,7 @@ function AddRule({ ns, topic, sub }: { ns: Resource; topic: string; sub: string 
         <Field label="Rule name" required>
           <TextInput value={name} onChange={setName} />
         </Field>
-        <Field label="SQL filter" required help="Propiedades personalizadas del mensaje y sys.Label. Operadores: =, <>, IN, NOT IN, LIKE, AND, OR.">
+        <Field label="SQL filter" required help="Custom message properties and sys.Label. Operators: =, <>, IN, NOT IN, LIKE, AND, OR.">
           <TextInput value={sql} onChange={setSql} mono />
         </Field>
         <CliBox cmd={cliText(args)} />

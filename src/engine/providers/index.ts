@@ -10,3 +10,4 @@ import './monitor';
 import './containers';
 import './dns';
 import './servicebus';
+import './edge';

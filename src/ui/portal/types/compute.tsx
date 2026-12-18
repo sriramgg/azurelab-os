@@ -1,3 +1,4 @@
+import { ConnectionTest } from './Routing';
 // Blades de proceso: máquinas virtuales y discos.
 import { useState } from 'react';
 import type { Resource } from '../../../engine/types';
@@ -105,7 +106,8 @@ function VmNetworking({ r }: { r: Resource }) {
           ['Network/subnet', net.vnet ? `${net.vnet.name}/${net.subnet?.name}` : '—'],
         ]}
       />
-      {!nicNsg && !subnetNsg ? <Callout kind="warn">No network security group is attached. All inbound traffic is allowed. Attach an NSG to restrict access.</Callout> : null}
+      <ConnectionTest r={r}/>
+      {!nicNsg && !subnetNsg ? <Callout kind="warn">No NSG is attached. The lab blocks public inbound traffic by default. Private traffic still requires a valid network path.</Callout> : null}
       {[
         ['Subnet network security group', subnetNsg],
         ['Network interface security group', nicNsg],

@@ -38,7 +38,7 @@ function zone(ctx: AzCtx, a: Args) {
 register({
   path: 'network dns zone create',
   summary: 'Creates a public DNS zone.',
-  args: [A.rg(), A.name('Nombre de la zona, p. ej. contoso.com.'), A.tags()],
+  args: [A.rg(), A.name('DNS zone name, for example contoso.com.'), A.tags()],
   examples: [{ title: 'Create a domain area.', cmd: 'az network dns zone create -g rg-dns -n contoso-lab.com' }],
   table: zoneTable,
   async run(a, ctx) {
@@ -50,12 +50,12 @@ register({
 });
 
 register({ path: 'network dns zone list', summary: 'List zones DNS.', args: [A.rg(false)], table: zoneTable, run: (a, ctx) => listInSub(ctx, T_DNS, a.resource_group).map((r) => flat(r)) });
-register({ path: 'network dns zone show', summary: 'Shows a DNS zone.', args: [A.rg(), A.name('Nombre de la zona.')], table: zoneTable, run: (a, ctx) => flat(getRes(ctx, a, T_DNS)) });
+register({ path: 'network dns zone show', summary: 'Shows a DNS zone.', args: [A.rg(), A.name('DNS zone name.')], table: zoneTable, run: (a, ctx) => flat(getRes(ctx, a, T_DNS)) });
 
 register({
   path: 'network dns zone delete',
   summary: 'Removes a DNS zone and all its records.',
-  args: [A.rg(), A.name('Nombre de la zona.'), A.yes()],
+  args: [A.rg(), A.name('DNS zone name.'), A.yes()],
   confirm: 'Are you sure you want to perform this operation?',
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_DNS).id, op(ctx));
@@ -68,9 +68,9 @@ register({
 function upsertRecord(ctx: AzCtx, a: Args, type: DnsType, value: string, mode: 'add' | 'set' | 'remove') {
   const z = zone(ctx, a);
   const name = String(a.record_set_name).toLowerCase();
-  if (type === 'CNAME' && name === '@') throw new ArmError('BadRequest', 'A CNAME record cannot be created at the zone apex (@).', 400, 'En el vértice de la zona usa un registro A (o un alias). Los CNAME sólo valen para subdominios como www.');
+  if (type === 'CNAME' && name === '@') throw new ArmError('BadRequest', 'A CNAME record cannot be created at the zone apex (@).', 400, 'Use an A or alias record at the zone apex. A CNAME requires a subdomain such as www.');
   const rs = recordSets(z);
-  if (type === 'CNAME' && Object.values(rs).some((x) => x.name === name && x.type !== 'CNAME')) throw new ArmError('BadRequest', `The record set ${name} of type CNAME conflicts with an existing record set of another type with the same name.`, 400, 'Un nombre con CNAME no puede tener otros registros (RFC 1034).');
+  if (type === 'CNAME' && Object.values(rs).some((x) => x.name === name && x.type !== 'CNAME')) throw new ArmError('BadRequest', `The record set ${name} of type CNAME conflicts with an existing record set of another type with the same name.`, 400, 'A CNAME name cannot have other records (RFC 1034).');
   if (type !== 'CNAME' && rs[rsKey('CNAME', name)]) throw new ArmError('BadRequest', `A record set of type ${type} cannot be created with name ${name} because a CNAME record set with the same name already exists.`, 400);
   patchResource(
     z.id,
@@ -94,7 +94,7 @@ function upsertRecord(ctx: AzCtx, a: Args, type: DnsType, value: string, mode: '
 }
 
 const recordTypes: { t: DnsType; lower: string; add: { opt: string; key: string; help: string; validate?: (v: string) => string | null }[] }[] = [
-  { t: 'A', lower: 'a', add: [{ opt: '--ipv4-address', key: 'ipv4_address', help: 'IPv4 address.', validate: (v) => (isValidIp(v) ? null : `'${v}' no es una dirección IPv4 válida.`) }] },
+  { t: 'A', lower: 'a', add: [{ opt: '--ipv4-address', key: 'ipv4_address', help: 'IPv4 address.', validate: (v) => (isValidIp(v) ? null : `'${v}' is not a valid IPv4 address.`) }] },
   { t: 'AAAA', lower: 'aaaa', add: [{ opt: '--ipv6-address', key: 'ipv6_address', help: 'IPv6 address.' }] },
   { t: 'TXT', lower: 'txt', add: [{ opt: '--value', key: 'value', help: 'Registration text.' }] },
   { t: 'MX', lower: 'mx', add: [{ opt: '--exchange', key: 'exchange', help: 'Mail server.' }] },
@@ -211,14 +211,14 @@ register({
     const host = String(a.hostname).toLowerCase();
     const plan = getState().resources.find((r) => ciEq(r.id, site.properties.serverFarmId));
     const sku = APP_SERVICE_SKUS.find((x) => x.name === plan?.sku?.name);
-    if (sku && !sku.customDomains) throw new ArmError('BadRequest', `Custom domains are not supported for the ${plan!.sku!.name} pricing tier.`, 400, 'El plan gratuito (F1) no admite dominios personalizados: escala el plan a B1 o superior.');
+    if (sku && !sku.customDomains) throw new ArmError('BadRequest', `Custom domains are not supported for the ${plan!.sku!.name} pricing tier.`, 400, 'The free plan (F1) does not support custom domains: scale the plan to B1 or higher.');
     const dns = resolveDns(host);
     if (!dns || dns.cname?.toLowerCase() !== String(site.properties.defaultHostName).toLowerCase()) {
       throw new ArmError(
         'BadRequest',
         `A CNAME record pointing from ${host} to ${site.properties.defaultHostName} was not found. Alternative record awverify.${host} to awverify.${site.properties.defaultHostName} was not found either.`,
         400,
-        `Crea primero el CNAME en tu zona DNS: az network dns record-set cname set-record -g <grupo> -z <zona> -n <subdominio> -c ${site.properties.defaultHostName}`,
+        `First create the CNAME in your DNS zone: az network dns record-set cname set-record -g <group> -z <zona> -n <subdominio> -c ${site.properties.defaultHostName}`,
       );
     }
     patchResource(

@@ -224,7 +224,7 @@ const ping: CommandDef = {
       return 2;
     }
     const count = Number(opts.c ?? 4);
-    if (!opts.c && ctx.io.isTTY) println(ctx.io, C.dim('(el simulador envía 4 paquetes si no indicas -c)'));
+    if (!opts.c && ctx.io.isTTY) println(ctx.io, C.dim('(the simulator sends 4 packets if you do not indicate -c)'));
     println(ctx.io, `PING ${host} (${r.ip}) 56(84) bytes of data.`);
     const s = getState();
     let replies = true;
@@ -233,17 +233,17 @@ const ping: CommandDef = {
     if (vm) {
       if (vmPowerState(vm) !== 'running') {
         replies = false;
-        why = 'La VM no está en ejecución.';
+        why = 'The VM is not running.';
       } else {
         const nic = vmNetworkInfo(vm, s).nic!;
         const rules = [nic.properties.networkSecurityGroup?.id].filter(Boolean).map((id) => s.resources.find((x) => ciEq(x.id, id)));
         const icmpOpen = rules.some((nsg) => (nsg?.properties.securityRules ?? []).some((ru: any) => ru.properties.direction === 'Inbound' && ru.properties.access === 'Allow' && (ru.properties.protocol === 'Icmp' || ru.properties.protocol === '*') && [ru.properties.sourceAddressPrefix, ...(ru.properties.sourceAddressPrefixes ?? [])].some((p: string) => ['*', 'Internet', 'Any'].includes(p))));
         replies = icmpOpen && inboundAllowed(nic, 0, 'Tcp').decisions.length >= 0;
-        if (!icmpOpen) why = 'El NSG no permite ICMP de entrada (el ping usa ICMP, no TCP). Muchas veces es mejor probar con curl o nc.';
+        if (!icmpOpen) why = 'The NSG does not allow ICMP input (ping uses ICMP, not TCP). It is often better to try with curl or nc.';
       }
     } else if (/azurewebsites\.net$|core\.windows\.net$|vault\.azure\.net$|database\.windows\.net$|azurecr\.io$/.test(host)) {
       replies = false;
-      why = 'Los servicios PaaS de Azure no responden a ICMP: usa curl, nc o nslookup para diagnosticar.';
+      why = 'Azure PaaS services do not respond to ICMP: use curl, nc or nslookup to diagnose.';
     } else if (!/^93\.184\./.test(r.ip) && host !== 'localhost') replies = false;
     let received = 0;
     for (let i = 1; i <= count; i++) {
@@ -349,7 +349,7 @@ const ssh: CommandDef = {
     if (probe.state !== 'open') {
       eprintln(ctx.io, probe.state === 'refused' ? `ssh: connect to host ${host} port ${port}: Connection refused` : `ssh: connect to host ${host} port ${port}: Connection timed out`);
       const vmT = vmByHost(host, fromVm);
-      if (vmT?.data?.osType === 'Windows') hint(ctx.io, 'Es una VM Windows: usa RDP (puerto 3389) o "az vm run-command invoke --command-id RunPowerShellScript".');
+      if (vmT?.data?.osType === 'Windows') hint(ctx.io, 'It is a Windows VM: it uses RDP (port 3389) or "az vm run-command invoke --command-id RunPowerShellScript".');
       else if (probe.hint) hint(ctx.io, probe.hint);
       return 255;
     }
@@ -406,8 +406,8 @@ const ssh: CommandDef = {
     }
     if (!authed) {
       eprintln(ctx.io, `${user}@${host}: Permission denied (publickey${lc?.disablePasswordAuthentication === false ? ',password' : ''}).`);
-      if (!ciEq(user, admin)) hint(ctx.io, `El usuario administrador de la VM es "${admin}". Prueba: ssh ${admin}@${host}`);
-      else if (lc?.disablePasswordAuthentication !== false) hint(ctx.io, 'La VM sólo acepta claves SSH y tu clave pública no coincide (¿creaste la VM desde otra sesión o con otra clave?). Puedes restablecerla con "az vm user update --ssh-key-value ~/.ssh/id_rsa.pub".');
+      if (!ciEq(user, admin)) hint(ctx.io, `The administrator user of the VM is "${admin}". Test: ssh ${admin}@${host}`);
+      else if (lc?.disablePasswordAuthentication !== false) hint(ctx.io, 'The VM only accepts SSH keys and your public key does not match (did you create the VM from another session or with another key?). You can reset it with "az vm user update --ssh-key-value ~/.ssh/id_rsa.pub".');
       return 255;
     }
     s.events.push({ t: Date.now(), kind: 'vmCmd', resourceId: vm.id, detail: 'ssh-login', caller: ctx.sess.user });
@@ -471,7 +471,7 @@ const scp: CommandDef = {
     const target = args[args.length - 1];
     const m = /^(?:([^@]+)@)?([^:]+):(.*)$/.exec(target);
     if (!m) {
-      eprintln(ctx.io, 'scp: sólo se admite copiar del Cloud Shell a una VM (usuario@host:/ruta).');
+      eprintln(ctx.io, 'scp: copying from Cloud Shell to a VM is only supported (user@host:/route).');
       return 1;
     }
     const [, user, host, rpath] = m;

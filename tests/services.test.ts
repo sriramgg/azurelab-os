@@ -117,7 +117,7 @@ describe('Apagado automático de VM', () => {
     expect(vm.data?.powerState).toBe('running');
     enforceAutoShutdown(getState(), now);
     expect(vm.data?.powerState).toBe('deallocated');
-    expect(getState().emails[0].subject).toMatch(/Apagado automático de vm-dns/);
+    expect(getState().emails[0].subject).toMatch(/Automatic vm-dns shutdown/);
     // No vuelve a ejecutarse el mismo día aunque se arranque la VM.
     await ok('az vm start -g rg-svc -n vm-dns -o none');
     enforceAutoShutdown(getState(), now);
@@ -160,9 +160,9 @@ describe('Ficheros que importan (.gitignore, .env, package-lock.json)', () => {
 
   it('dotenv: el .env se usa si viaja, pero las App Settings siempre ganan', async () => {
     const files = { ...TEMPLATES['app-node'].files, '.env': 'APP_ENV=portatil\n# comentario\nGREETING="Hola desde .env"\n' };
-    expect(renderApp({ files }, '/', {}).body).toMatch(/Hola desde \.env.*Entorno: portatil/);
-    expect(renderApp({ files }, '/', { APP_ENV: 'produccion' }).body).toMatch(/Entorno: produccion/);
-    expect(renderApp({ files: TEMPLATES['app-node'].files }, '/', {}).body).toMatch(/Entorno: local/);
+    expect(renderApp({ files }, '/', {}).body).toMatch(/Hola desde \.env.*Environment: portatil/);
+    expect(renderApp({ files }, '/', { APP_ENV: 'produccion' }).body).toMatch(/Environment: produccion/);
+    expect(renderApp({ files: TEMPLATES['app-node'].files }, '/', {}).body).toMatch(/Environment: local/);
     expect(startupLog({ files, env: {} })).toContain('[dotenv@17.2.3] injecting env (2) from .env');
   });
 
@@ -171,9 +171,9 @@ describe('Ficheros que importan (.gitignore, .env, package-lock.json)', () => {
     expect(await ok('unzip -l ~/fuga.zip')).toMatch(/\s\.env\n/);
     const dep = await sh('az webapp deploy -g rg-svc -n app-dns-svc-01 --src-path ~/fuga.zip --type zip -o none');
     expect(dep.code).toBe(0);
-    expect(dep.err).toMatch(/El paquete incluía \.env/);
+    expect(dep.err).toMatch(/The package contained \.env/);
     await ok('cd ~/samples/app-node && zip -qr ~/limpio.zip . -x ".env" && rm .env');
     const clean = await sh('az webapp deploy -g rg-svc -n app-dns-svc-01 --src-path ~/limpio.zip --type zip -o none');
-    expect(clean.err).not.toMatch(/El paquete incluía/);
+    expect(clean.err).not.toMatch(/The package contained/);
   });
 });

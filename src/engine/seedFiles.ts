@@ -2,45 +2,44 @@
 import type { FsDir, FsNode } from './types';
 
 export const SAMPLE_FILES: Record<string, string> = {
-  'README.md': `# Bienvenido a tu Cloud Shell simulado
+  'README.md': `# Welcome to Cloud Shell
 
-Este directorio home se conserva entre sesiones (como el recurso compartido
-de archivos del Cloud Shell real).
+This lab saves your home directory between sessions.
 
-Comandos útiles:
-  az --help                Ayuda de Azure CLI
-  az group list -o table   Lista los grupos de recursos
-  ls ~/samples             Proyectos de ejemplo para los laboratorios
-  code <fichero>           Abre el editor integrado
-  help                     Lista de comandos disponibles en este shell
+Try these commands
+  az --help                Show Azure CLI help
+  az group list -o table   List resource groups
+  ls ~/samples             Find sample projects
+  code <file>              Open the built-in editor
+  help                     List available commands
 
-Carpetas de ejemplo:
-  samples/web-estatica   Web estática (Storage / App Service)
-  samples/app-node       App Node.js con Dockerfile, manifiestos de Kubernetes y pipeline
-  samples/arm            Plantillas ARM
-  samples/bicep          Plantillas Bicep
-  samples/terraform      Configuración de Terraform
-  samples/scripts        Scripts de automatización con Azure CLI
+Sample folders
+  samples/web-estatica   Static website for Storage or App Service
+  samples/app-node       Node.js app, Dockerfile, Kubernetes manifests and pipeline
+  samples/arm            ARM templates
+  samples/bicep          Bicep templates
+  samples/terraform      Terraform configuration
+  samples/scripts        Azure CLI automation scripts
 `,
   'samples/web-estatica/index.html': `<!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Mi primera web en Azure</title>
+  <title>My first site on Azure</title>
 </head>
 <body>
-  <h1>¡Hola desde Azure Storage!</h1>
-  <p>Esta página se sirve como sitio web estático.</p>
+  <h1>Hello from Azure Storage!</h1>
+  <p>This page is hosted as a static website.</p>
 </body>
 </html>
 `,
   'samples/web-estatica/404.html': `<!DOCTYPE html>
-<html lang="es"><body><h1>404 - Página no encontrada</h1></body></html>
+<html lang="en"><body><h1>404 - Page not found</h1></body></html>
 `,
   'samples/app-node/package.json': `{
   "name": "app-node",
   "version": "1.0.0",
-  "description": "App de ejemplo para Azure Lab",
+  "description": "Sample app for Azure Lab",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -85,54 +84,54 @@ Carpetas de ejemplo:
   }
 }
 `,
-  'samples/app-node/.gitignore': `# Dependencias: se reinstalan con "npm ci" a partir de package-lock.json
+  'samples/app-node/.gitignore': `# Reinstall dependencies with npm ci using package-lock.json
 node_modules/
 
-# Configuración local y secretos: NUNCA al repositorio
+# Keep local configuration and secrets out of Git
 .env
 .env.*
 !.env.example
 
-# Registros, paquetes generados y ficheros del sistema
+# Logs, generated packages and system files
 npm-debug.log*
 *.zip
 .DS_Store
 `,
-  'samples/app-node/server.js': `// Lee el fichero .env si existe (solo en tu ordenador). En Azure, la configuración llega
-// como variables de entorno (App Settings) y el .env no debe viajar en el paquete.
+  'samples/app-node/server.js': `// Load .env for local development. In Azure, use App Settings to supply environment
+// variables. Exclude .env from your deployment package.
 require('dotenv').config();
 const express = require('express');
 const app = express();
 const port = process.env.PORT || 3000;
 
-// Cambia este mensaje, vuelve a desplegar y comprueba el resultado con curl
-const message = process.env.GREETING || "Hola desde Azure Lab v1";
+// Change this message, redeploy and check the result with curl.
+const message = process.env.GREETING || "Hello from Azure Lab v1";
 
 app.get('/', (req, res) => {
-  res.send(\`<h1>\${message}</h1><p>Entorno: \${process.env.APP_ENV || 'local'}</p>\`);
+  res.send(\`<h1>\${message}</h1><p>Environment: \${process.env.APP_ENV || 'local'}</p>\`);
 });
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-app.listen(port, () => console.log(\`Servidor escuchando en el puerto \${port}\`));
+app.listen(port, () => console.log(\`Server listening on port \${port}\`));
 `,
-  'samples/app-node/test.js': `// Pruebas mínimas que se ejecutan con "npm test"
+  'samples/app-node/test.js': `// Run these checks with npm test
 const fs = require('fs');
 const src = fs.readFileSync('server.js', 'utf8');
 
 if (!src.includes("/health")) {
-  console.error('✖ Falta la ruta /health');
+  console.error('✖ Missing /health route');
   process.exit(1);
 }
-console.log('✔ La ruta /health existe');
+console.log('✔ Found /health route');
 
 if (!src.includes("express")) {
-  console.error('✖ La app no usa express');
+  console.error('✖ The app does not use Express');
   process.exit(1);
 }
-console.log('✔ La app usa express');
+console.log('✔ The app uses Express');
 `,
   'samples/app-node/Dockerfile': `FROM node:20-alpine
 WORKDIR /app
@@ -167,7 +166,7 @@ spec:
     spec:
       containers:
         - name: app-node
-          image: <TU_ACR>.azurecr.io/app-node:v1
+          image: <YOUR_ACR>.azurecr.io/app-node:v1
           ports:
             - containerPort: 3000
           env:
@@ -195,12 +194,12 @@ pool:
   vmImage: ubuntu-latest
 
 variables:
-  webAppName: '<NOMBRE_DE_TU_WEBAPP>'
+  webAppName: '<WEB_APP_NAME>'
   azureSubscription: 'sc-azure-lab'
 
 stages:
   - stage: Build
-    displayName: 'Compilar y probar'
+    displayName: 'Build and test'
     jobs:
       - job: Build
         steps:
@@ -210,7 +209,7 @@ stages:
           - script: |
               npm install
               npm test
-            displayName: 'npm install y pruebas'
+            displayName: 'Install dependencies and run tests'
           - task: ArchiveFiles@2
             inputs:
               rootFolderOrFile: '$(System.DefaultWorkingDirectory)'
@@ -221,7 +220,7 @@ stages:
             artifact: drop
 
   - stage: Deploy
-    displayName: 'Desplegar en App Service'
+    displayName: 'Deploy to App Service'
     dependsOn: Build
     jobs:
       - deployment: DeployWeb
@@ -296,7 +295,7 @@ stages:
   }
 }
 `,
-  'samples/bicep/main.bicep': `@description('Entorno de despliegue')
+  'samples/bicep/main.bicep': `@description('Deployment environment')
 @allowed([
   'dev'
   'prod'
@@ -356,7 +355,7 @@ output url string = 'https://\${web.properties.defaultHostName}'
   }
 }
 
-# azurerm 4.x necesita el ID de suscripción:
+# Set the subscription ID for azurerm 4.x
 #   export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 provider "azurerm" {
   features {}
@@ -388,7 +387,7 @@ resource "azurerm_storage_account" "st" {
 `,
   'samples/terraform/variables.tf': `variable "prefijo" {
   type        = string
-  description = "Prefijo para los nombres de recursos"
+  description = "Resource name prefix"
   default     = "tflab"
 }
 
@@ -411,30 +410,30 @@ output "storage_account_name" {
 }
 `,
   'samples/scripts/crear-entorno.sh': `#!/bin/bash
-# Script de ejemplo: crea un entorno con variables y Azure CLI
+# Create a lab environment with variables and Azure CLI
 set -e
 PREFIJO="demo"
 LOCATION="westeurope"
 RG="rg-\${PREFIJO}-script"
 
-echo "Creando grupo de recursos $RG en $LOCATION..."
+echo "Creating resource group $RG in $LOCATION..."
 az group create --name "$RG" --location "$LOCATION" --tags entorno=dev creadoCon=script -o none
 
-echo "Creando red virtual..."
+echo "Creating virtual network..."
 az network vnet create -g "$RG" -n "vnet-\${PREFIJO}" --address-prefix 10.10.0.0/16 \\
   --subnet-name snet-web --subnet-prefix 10.10.1.0/24 -o none
 
-echo "Listo. Recursos en $RG:"
+echo "Resources in $RG:"
 az resource list -g "$RG" -o table
 `,
   'samples/scripts/limpiar.sh': `#!/bin/bash
-# Elimina todos los grupos de recursos que empiezan por un prefijo
+# Delete resource groups with names that start with the specified prefix
 PREFIJO=\${1:-rg-demo}
 for rg in $(az group list --query "[?starts_with(name, '$PREFIJO')].name" -o tsv); do
-  echo "Eliminando $rg..."
+  echo "Deleting $rg..."
   az group delete --name "$rg" --yes --no-wait
 done
-echo "Solicitudes de eliminación enviadas."
+echo "Deletion requests submitted."
 `,
   'clouddrive/.keep': '',
 };

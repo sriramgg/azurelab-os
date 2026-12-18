@@ -239,6 +239,9 @@ export interface SimEmail {
 
 /** Eventos de telemetría usados por métricas, logs y validaciones. */
 export interface SimEvent {
+  namespace?: string;
+  container?: string;
+  podUid?: string;
   t: number;
   kind:
     | 'http'

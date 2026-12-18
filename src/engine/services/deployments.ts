@@ -390,7 +390,7 @@ function call(fn: string, rawArgs: AExpr[], ctx: EvalCtx): any {
     case 'pickzones':
       return ['1'];
   }
-  throw new ArmError('InvalidTemplate', `The template function '${fn}' is not valid (o no está soportada por el simulador).`);
+  throw new ArmError('InvalidTemplate', `The template function '${fn}' is not valid (or not supported by the simulator).`);
 }
 
 function applyAccess(v: any, access: Access[], ctx: EvalCtx, fnName: string): any {
@@ -401,7 +401,7 @@ function applyAccess(v: any, access: Access[], ctx: EvalCtx, fnName: string): an
       continue;
     }
     if (cur === null || cur === undefined) {
-      throw new ArmError('InvalidTemplate', `The language expression property '${ac.k === 'prop' ? ac.name : '[index]'}' can't be evaluated (resultado de ${fnName}() es nulo).`);
+      throw new ArmError('InvalidTemplate', `The language expression property '${ac.k === 'prop' ? ac.name : '[index]'}' can't be evaluated (${fnName}() result is null).`);
     }
     if (ac.k === 'prop') {
       const key = Object.keys(cur).find((k) => ciEq(k, ac.name));

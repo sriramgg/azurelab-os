@@ -237,7 +237,7 @@ registerProvider({
     const prof = res.properties.profiles?.[0];
     return [
       ['Recourse of destination', t ? { text: t.name, link: t.id } : '-'],
-      ['Instances (min/máx/predet.)', prof ? `${prof.capacity.minimum} / ${prof.capacity.maximum} / ${prof.capacity.default}` : '-'],
+      ['Quotas (minimum, maximum, default)', prof ? `${prof.capacity.minimum} / ${prof.capacity.maximum} / ${prof.capacity.default}` : '-'],
       ['Rules', String(prof?.rules?.length ?? 0)],
     ];
   },

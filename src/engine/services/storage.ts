@@ -38,7 +38,7 @@ export interface ContainerItem {
 export function findAccount(name: string, s: CloudState = getState()): Resource {
   const acct = s.resources.find((r) => ciEq(r.type, T_STORAGE) && ciEq(r.name, name));
   if (!acct) {
-    throw new ArmError('StorageAccountNotFound', `The storage account '${name}' could not be found. (Comprueba el nombre con: az storage account list -o table)`, 404);
+    throw new ArmError('StorageAccountNotFound', `The storage account '${name}' could not be found. (Check the name with: az storage account list -o table)`, 404);
   }
   if (acct.properties.provisioningState !== 'Succeeded') throw new ArmError('StorageAccountNotReady', `The storage account '${name}' is still being provisioned.`, 409);
   return acct;
@@ -68,7 +68,7 @@ function networkAllows(acct: Resource, ip = CLOUD_SHELL_IP): boolean {
 /** Comprueba la autorización de plano de datos para una operación sobre blobs/contenedores. */
 export function checkBlobAccess(acct: Resource, auth: StorageAuth, op: 'read' | 'write' | 'delete' | 'list', principal: PrincipalRef | null, container?: string) {
   if (!networkAllows(acct)) {
-    throw new ArmError('AuthorizationFailure', 'This request is not authorized to perform this operation.', 403, 'El firewall de la cuenta de almacenamiento (Redes) bloquea tu IP. Añade la IP del Cloud Shell a las reglas o permite el acceso desde todas las redes.');
+    throw new ArmError('AuthorizationFailure', 'This request is not authorized to perform this operation.', 403, 'The Storage Account (Network) firewall blocks your IP. Add the Cloud Shell IP to the rules or allow access from all networks.');
   }
   if (auth.mode === 'login') {
     if (!hasPermission(principal, DATA_ACTIONS[op], acct.id, true)) {
@@ -76,18 +76,18 @@ export function checkBlobAccess(acct: Resource, auth: StorageAuth, op: 'read' | 
         'AuthorizationPermissionMismatch',
         `You do not have the required permissions needed to perform this operation.\nDepending on your operation, you may need to be assigned one of the following roles:\n    "Storage Blob Data Owner"\n    "Storage Blob Data Contributor"\n    "Storage Blob Data Reader"\n    "Storage Queue Data Contributor"\n    "Storage Queue Data Reader"\n    "Storage Table Data Contributor"\n    "Storage Table Data Reader"\n\nIf you want to use the old authentication method and allow querying for the right account key, please use the "--auth-mode" parameter and "key" value.`,
         403,
-        'Con --auth-mode login se usa tu identidad de Entra ID: necesitas un rol de datos (p. ej. "Storage Blob Data Contributor") aunque seas Owner.',
+        'With --auth-mode login, you use your Entra ID identity: you need a data role (e.g. "Storage Blob Data Contributor") even if you are Owner.',
       );
     }
     return;
   }
   if (auth.mode === 'key') {
     if (acct.properties.allowSharedKeyAccess === false) {
-      throw new ArmError('KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', 403, 'La cuenta tiene deshabilitado el acceso con clave compartida: usa --auth-mode login con un rol de datos.');
+      throw new ArmError('KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', 403, 'The account has disabled access with shared key: use --auth-mode login with a data role.');
     }
     if (auth.explicitKey) {
       if (!(acct.data?.keys ?? []).some((k: any) => k.value === auth.explicitKey)) {
-        throw new ArmError('AuthenticationFailed', 'Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.', 403, 'La clave de cuenta no es válida (¿la has rotado?).');
+        throw new ArmError('AuthenticationFailed', 'Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.', 403, 'The account key is invalid (have you rotated it?).');
       }
       return;
     }
@@ -105,7 +105,7 @@ export function checkBlobAccess(acct: Resource, auth: StorageAuth, op: 'read' | 
     if (!acct.properties.allowBlobPublicAccess && c && c.publicAccess !== 'off') {
       throw new ArmError('PublicAccessNotPermitted', 'Public access is not permitted on this storage account.', 409);
     }
-    throw new ArmError('ResourceNotFound', 'The specified resource does not exist.', 404, 'El contenedor es privado: usa una SAS, --auth-mode login o habilita el acceso anónimo (nivel "blob").');
+    throw new ArmError('ResourceNotFound', 'The specified resource does not exist.', 404, 'The container is private: use a SAS, --auth-mode login or enable anonymous access (blob level).');
   }
 }
 
@@ -153,11 +153,11 @@ export function validateSas(acct: Resource, token: string, op: string, container
   if (!entry) throw new ArmError('AuthenticationFailed', 'Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.', 403);
   const currentKeys = (acct.data?.keys ?? []).map((k: any) => fnv1a(k.value));
   if (!currentKeys.includes(entry.keyHash) || fnv1a(acct.data?.keys?.[0]?.value ?? '') !== entry.keyHash) {
-    throw new ArmError('AuthenticationFailed', 'Signature did not match. String to sign used was ... (la clave con la que se firmó la SAS ya no es válida).', 403, 'Rotar una clave de cuenta invalida todas las SAS firmadas con ella.');
+    throw new ArmError('AuthenticationFailed', 'Signature did not match. String to sign used was ... (the key with which the SAS was signed is no longer valid).', 403, 'Rotating an account key invalidates all SAS signed with it.');
   }
-  if (new Date(entry.params.se).getTime() < Date.now()) throw new ArmError('AuthenticationFailed', 'Signed expiry time [' + entry.params.se + '] must be after signed start time. (La SAS ha caducado.)', 403);
+  if (new Date(entry.params.se).getTime() < Date.now()) throw new ArmError('AuthenticationFailed', 'Signed expiry time [' + entry.params.se + '] must be after signed start time. (SAS has expired.)', 403);
   const need = op === 'read' ? 'r' : op === 'list' ? 'l' : op === 'write' ? 'w' : 'd';
-  if (!entry.params.sp.includes(need)) throw new ArmError('AuthorizationPermissionMismatch', `This request is not authorized to perform this operation using this permission. (La SAS sólo concede '${entry.params.sp}')`, 403);
+  if (!entry.params.sp.includes(need)) throw new ArmError('AuthorizationPermissionMismatch', `This request is not authorized to perform this operation using this permission. (SAS only grants '${entry.params.sp}')`, 403);
   const [, tc] = entry.target.split('/');
   if (tc && container && tc !== container) throw new ArmError('AuthorizationResourceTypeMismatch', 'This request is not authorized to perform this operation using this resource type.', 403);
 }
@@ -175,11 +175,11 @@ export function containersOf(acct: Resource): Record<string, ContainerItem> {
 export function createContainer(accountName: string, name: string, publicAccess: 'off' | 'blob' | 'container', auth: StorageAuth, principal: PrincipalRef | null): { created: boolean } {
   const acct = findAccount(accountName);
   if (!CONTAINER_RE.test(name) && name !== '$web' && name !== '$root') {
-    throw new ArmError('InvalidResourceName', 'The specifed resource name contains invalid characters. (Nombres de contenedor: 3-63 caracteres, minúsculas, números y guiones; sin guiones consecutivos.)', 400);
+    throw new ArmError('InvalidResourceName', 'The specified resource name contains invalid characters. (Container names: 3-63 characters, lowercase, numbers and scripts; no consecutive scripts.)', 400);
   }
   checkBlobAccess(acct, auth, 'write', principal);
   if (publicAccess !== 'off' && !acct.properties.allowBlobPublicAccess) {
-    throw new ArmError('PublicAccessNotPermitted', 'Public access is not permitted on this storage account.', 409, 'Activa "Permitir el acceso anónimo a blobs" en la configuración de la cuenta (allowBlobPublicAccess) antes de crear contenedores públicos.');
+    throw new ArmError('PublicAccessNotPermitted', 'Public access is not permitted on this storage account.', 409, 'Enable "Allow anonymous access to blobs" in the account settings (allowBlobPublicAccess) before creating public containers.');
   }
   const cs = containersOf(acct);
   if (cs[name]) return { created: false };
@@ -214,7 +214,7 @@ export function setContainerPublicAccess(accountName: string, name: string, publ
 
 export function getContainer(acct: Resource, name: string): ContainerItem {
   const c = containersOf(acct)[name];
-  if (!c) throw new ArmError('ContainerNotFound', 'The specified container does not exist.', 404, `Crea el contenedor primero: az storage container create --account-name ${acct.name} --name ${name}`);
+  if (!c) throw new ArmError('ContainerNotFound', 'The specified container does not exist.', 404, `Create the container first: az storage container create --account-name ${acct.name} --name ${name}`);
   return c;
 }
 
@@ -250,7 +250,7 @@ export function uploadBlob(
   checkBlobAccess(acct, opts.auth, 'write', opts.principal, container);
   const c = getContainer(acct, container);
   if (c.blobs[name] && !opts.overwrite) {
-    throw new ArmError('BlobAlreadyExists', 'The specified blob already exists.\nRequestId:' + guid(), 409, 'Añade --overwrite para reemplazar el blob existente.');
+    throw new ArmError('BlobAlreadyExists', 'The specified blob already exists.\nRequestId:' + guid(), 409, 'Add --overwrite to replace the existing blob.');
   }
   const tier = (opts.tier ?? acct.properties.accessTier ?? 'Hot') as BlobItem['tier'];
   const now = nowIso();
@@ -348,7 +348,7 @@ export function downloadBlob(accountName: string, container: string, name: strin
   const b = c.blobs[name];
   if (!b) throw new ArmError('BlobNotFound', 'The specified blob does not exist.\nRequestId:' + guid(), 404);
   if (b.tier === 'Archive') {
-    throw new ArmError('BlobArchived', 'This operation is not permitted on an archived blob.', 409, 'Los blobs en nivel Archive deben rehidratarse (cambiar a Hot/Cool) antes de poder leerse; tarda horas en la vida real.');
+    throw new ArmError('BlobArchived', 'This operation is not permitted on an archived blob.', 409, 'Archive level blobs should be rehydrated (change to Hot/Cool) before they can be read; it takes hours in real life.');
   }
   recordEvent({ kind: 'blobOp', resourceId: acct.id, detail: `GetBlob ${container}/${name}`, status: 200, caller: principal?.name });
   return b;

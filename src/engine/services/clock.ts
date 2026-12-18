@@ -21,7 +21,7 @@ export function startClock() {
       if (n % 3 === 1) accrueCosts(s);
       if (n % 10 === 0) enforceAutoShutdown(s);
     } catch (e) {
-      console.error('Error en el reloj del simulador', e);
+      console.error('Error in the simulator clock', e);
     }
   }, 2000);
 }

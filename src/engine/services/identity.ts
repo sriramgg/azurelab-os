@@ -16,7 +16,7 @@ function requireDirectoryAdmin(p: PrincipalRef | null | undefined) {
       'Authorization_RequestDenied',
       'Insufficient privileges to complete the operation.',
       403,
-      'Gestionar el directorio (usuarios, grupos, aplicaciones) requiere un rol de Microsoft Entra como "Administrador de usuarios"; los roles RBAC de Azure no sirven para esto.',
+      'Managing the directory (users, groups, applications) requires a role from Microsoft Enter as "User Manager"; Azure\'s RBAC roles are not useful for this.',
     );
   }
 }
@@ -81,7 +81,7 @@ export function deleteUser(idOrUpn: string, principal: PrincipalRef | null) {
   const s = getState();
   const u = findUser(idOrUpn, s);
   if (!u) throw new ArmError('Request_ResourceNotFound', `Resource '${idOrUpn}' does not exist or one of its queried reference-property objects are not present.`, 404);
-  if (u.id === s.me.objectId) throw new ArmError('Request_BadRequest', 'No puedes eliminar tu propia cuenta de administrador.', 400);
+  if (u.id === s.me.objectId) throw new ArmError('Request_BadRequest', 'You can\'t delete your own administrator account.', 400);
   s.users = s.users.filter((x) => x !== u);
   s.roleAssignments = s.roleAssignments.filter((a) => a.principalId !== u.id);
   for (const g of s.groups) g.members = g.members.filter((m) => m !== u.id);
@@ -238,7 +238,7 @@ export function createRoleAssignment(input: { assignee: string; role: string; sc
   }
   authorize(principal, 'Microsoft.Authorization/roleAssignments/write', scope);
   const role = findRoleDefinition(input.role, s);
-  if (!role) throw new ArmError('RoleNotFound', `Role '${input.role}' doesn't exist.`, 404, 'Lista los roles con: az role definition list --query "[].roleName" -o tsv');
+  if (!role) throw new ArmError('RoleNotFound', `Role '${input.role}' doesn't exist.`, 404, 'Lists roles with: az role definition list --query "[].roleName" -o tsv');
   const target = resolvePrincipal(input.assignee, s);
   if (!target) {
     throw new ArmError('PrincipalNotFound', `Cannot find user or service principal in graph database for '${input.assignee}'. If the assignee is an appId, make sure the corresponding service principal is created with 'az ad sp create --id ${input.assignee}'.`, 404);
@@ -294,7 +294,7 @@ export function deleteRoleAssignments(filter: { assignee?: string; role?: string
   }
   for (const a of list) authorize(principal, 'Microsoft.Authorization/roleAssignments/delete', a.scope);
   if (list.some((a) => a.principalId === s.me.objectId && a.roleDefinitionName === 'Owner' && /^\/subscriptions\/[^/]+$/i.test(a.scope))) {
-    throw new ArmError('CannotDeleteOwnOwner', 'El simulador no permite eliminar tu propia asignación de Owner en la suscripción (te quedarías sin acceso).', 400);
+    throw new ArmError('CannotDeleteOwnOwner', 'The simulator does not allow you to delete your own Owner assignment in the subscription (you would be left without access).', 400);
   }
   s.roleAssignments = s.roleAssignments.filter((a) => !list.includes(a));
   for (const a of list) {

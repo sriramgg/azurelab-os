@@ -99,7 +99,7 @@ export function appStartError(pkg: AppPackage): string | null {
       if (mod.startsWith('.') || NODE_BUILTINS.has(mod) || mod.startsWith('node:')) continue;
       // 'dotenv/config' pertenece al paquete 'dotenv'; '@scope/pkg/x' al paquete '@scope/pkg'.
       const name = mod.startsWith('@') ? mod.split('/').slice(0, 2).join('/') : mod.split('/')[0];
-      if (!deps[name]) return `Error: Cannot find module '${mod}'\nRequire stack:\n- /home/site/wwwroot/${entry}\n(¿Falta "${mod}" en las dependencias de package.json?)`;
+      if (!deps[name]) return `Error: Cannot find module '${mod}'\nRequire stack:\n- /home/site/wwwroot/${entry}\n(Check that "${mod}" is in the dependencies in package.json.)`;
     }
     if (/\bthrow new Error\(/.test(src.split('app.get')[0] ?? '')) {
       const em = /throw new Error\(\s*(['"`])(.*?)\1/.exec(src);
@@ -415,7 +415,7 @@ export function renderApp(pkg: AppPackage, path: string, env: Record<string, str
     return { status: 200, body: info.response, contentType: 'text/html' };
   }
   const err = appStartError(pkg);
-  if (err) return { status: 503, body: ':( Application Error\nSi eres el propietario de la aplicación, revisa los registros (log stream).', contentType: 'text/html', headers: { 'x-sim-error': err } };
+  if (err) return { status: 503, body: ':( Application Error\nIf you are the owner of the application, check the logs (log stream).', contentType: 'text/html', headers: { 'x-sim-error': err } };
   const kind = detectKind(pkg.files);
   if (kind === 'node') return renderNode(pkg, path, fullEnv);
   if (kind === 'python') return renderPython(pkg, path, fullEnv);

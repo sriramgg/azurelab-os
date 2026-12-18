@@ -30,7 +30,7 @@ export function connect(host: string, database: string | undefined, user: string
       '40615',
       `Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Cannot open server '${server.name}' requested by the login. Client with IP address '${fromIp}' is not allowed to access the server.  To enable access, use the Azure Management Portal or run sp_set_firewall_rule on the master database to create a firewall rule for this IP address or address range.  It may take up to five minutes for this change to take effect..`,
       403,
-      `Crea una regla de firewall: az sql server firewall-rule create -g ${server.resourceGroup} -s ${server.name} -n cloudshell --start-ip-address ${fromIp} --end-ip-address ${fromIp}`,
+      `Create a firewall rule: az sql server firewall-rule create -g ${server.resourceGroup} -s ${server.name} -n cloudshell --start-ip-address ${fromIp} --end-ip-address ${fromIp}`,
     );
   }
   const okUser = ciEq(user, server.properties.administratorLogin) || ciEq(user, `${server.properties.administratorLogin}@${server.name}`);
@@ -202,7 +202,7 @@ function execOne(conn: SqlConnection, st: string): SqlResult {
     } else t.rows = [];
     return { columns: [], rows: [], message: `(${before - t.rows.length} rows affected)` };
   }
-  throw new ArmError('102', `Incorrect syntax near '${st.split(/\s+/).slice(0, 2).join(' ')}'. (El simulador soporta CREATE TABLE, INSERT, SELECT, DELETE, DROP TABLE y algunas funciones del sistema.)`);
+  throw new ArmError('102', `Incorrect syntax near '${st.split(/\s+/).slice(0, 2).join(' ')}'. (The simulator supports CREATE TABLE, INSERT, SELECT, DELETE, DROP TABLE and some system functions.)`);
 }
 
 export function formatSqlResults(results: SqlResult[]): string {

@@ -39,7 +39,7 @@ register({
       const { result, objects } = graphQuery(a.graph_query, ctx.principal, { subscriptions: a.subscriptions, first: Math.min(1000, Math.max(1, a.first)) });
       return { count: objects.length, data: objects, skip_token: null, total_records: result.rows.length };
     } catch (e) {
-      if (e instanceof KqlError) throw new ArmError('BadRequest', `Please provide below info when asking for support: ... Query is invalid. ${e.message}`, 400, 'Las tablas disponibles son Resources y ResourceContainers. Recuerda que type viene en minúsculas: usa =~ para comparar sin distinguir mayúsculas.');
+      if (e instanceof KqlError) throw new ArmError('BadRequest', `Please provide below info when asking for support: ... Query is invalid. ${e.message}`, 400, 'Available tables include Resources and ResourceContainers. Use =~ for case-insensitive comparisons.');
       throw e;
     }
   },
@@ -86,7 +86,7 @@ const countTable = (r: any) => (Array.isArray(r) ? r : [r]).map((x) => ({ Name: 
 register({
   path: 'servicebus namespace create',
   summary: 'Creates a Service Bus namespace.',
-  args: [A.rg(), A.name('Nombre (único en Azure): <nombre>.servicebus.windows.net.'), A.location(), A.sku('Nivel.', ['Basic', 'Standard', 'Premium'], 'Standard'), A.tags()],
+  args: [A.rg(), A.name('Name (only in Azure): <name>.servicebus.windows.net.'), A.location(), A.sku('Nivel.', ['Basic', 'Standard', 'Premium'], 'Standard'), A.tags()],
   longRunning: true,
   examples: [{ title: 'Standard namespace (tails and themes).', cmd: 'az servicebus namespace create -g rg-mensajes -n sb-tienda-ana --sku Standard' }],
   async run(a, ctx) {
@@ -95,11 +95,11 @@ register({
   },
 });
 register({ path: 'servicebus namespace list', summary: 'Lists the namespaces.', args: [A.rg(false)], table: (r: any[]) => r.map((x) => ({ Name: x.name, ResourceGroup: x.resourceGroup, Location: x.location, Sku: x.sku?.name, Status: x.status })), run: (a, ctx) => listInSub(ctx, T_SB, a.resource_group).map((r) => flat(r)) });
-register({ path: 'servicebus namespace show', summary: 'Displays a namespace.', args: [A.rg(), A.name('Nombre.')], run: (a, ctx) => flat(getRes(ctx, a, T_SB)) });
+register({ path: 'servicebus namespace show', summary: 'Displays a namespace.', args: [A.rg(), A.name('Name.')], run: (a, ctx) => flat(getRes(ctx, a, T_SB)) });
 register({
   path: 'servicebus namespace update',
   summary: 'Updates a namespace (e.g. the level).',
-  args: [A.rg(), A.name('Nombre.'), A.sku('Nivel.', ['Basic', 'Standard', 'Premium']), { name: 'disable_local_auth', opts: ['--disable-local-auth'], help: 'It disables authentication with SAS keys (only Enter ID).', type: 'bool' }],
+  args: [A.rg(), A.name('Name.'), A.sku('Nivel.', ['Basic', 'Standard', 'Premium']), { name: 'disable_local_auth', opts: ['--disable-local-auth'], help: 'It disables authentication with SAS keys (only Enter ID).', type: 'bool' }],
   async run(a, ctx) {
     const r = getRes(ctx, a, T_SB);
     if (a.sku && r.sku?.name !== 'Basic' && a.sku === 'Basic' && Object.keys(sbData(r).topics).length) throw new ArmError('BadRequest', 'Cannot downgrade to Basic tier while topics exist.', 400);
@@ -117,7 +117,7 @@ register({
 register({
   path: 'servicebus namespace delete',
   summary: 'Removes a namespace with all its entities.',
-  args: [A.rg(), A.name('Nombre.'), A.noWait()],
+  args: [A.rg(), A.name('Name.'), A.noWait()],
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_SB).id, op(ctx, a));
     return undefined;
@@ -127,7 +127,7 @@ register({
 register({
   path: 'servicebus namespace authorization-rule keys list',
   summary: 'Displays the keys and connection strings of a SAS rule.',
-  args: [A.rg(), nsArg, A.name('Nombre de la regla (RootManageSharedAccessKey).')],
+  args: [A.rg(), nsArg, A.name('Rule name (RootManageSharedAccessKey).')],
   run(a, ctx) {
     const n = ns(ctx, a);
     if (a.name !== 'RootManageSharedAccessKey') throw new ArmError('NotFound', `The authorization rule '${a.name}' was not found.`, 404);
@@ -140,7 +140,7 @@ register({
 register({
   path: 'servicebus namespace authorization-rule keys renew',
   summary: 'Regenerates a SAS key.',
-  args: [A.rg(), nsArg, A.name('Nombre de la regla.'), { name: 'key', opts: ['--key'], help: 'Clave.', choices: ['PrimaryKey', 'SecondaryKey'], required: true }],
+  args: [A.rg(), nsArg, A.name('Rule name.'), { name: 'key', opts: ['--key'], help: 'Key.', choices: ['PrimaryKey', 'SecondaryKey'], required: true }],
   run(a, ctx) {
     const n = ns(ctx, a);
     patchResource(
@@ -149,7 +149,7 @@ register({
         const d = sbData(x);
         d.keys = { ...d.keys, [a.key === 'PrimaryKey' ? 'primaryKey' : 'secondaryKey']: fakeKey(x.id + Date.now(), 44) };
       },
-      { ...op(ctx), action: 'Microsoft.ServiceBus/namespaces/authorizationRules/regenerateKeys/action', opName: 'Regenerar clave SAS' },
+      { ...op(ctx), action: 'Microsoft.ServiceBus/namespaces/authorizationRules/regenerateKeys/action', opName: 'Regenerate SAS key' },
     );
     return { keyName: a.name, primaryConnectionString: connectionStringOf(n, 'primary'), secondaryConnectionString: connectionStringOf(n, 'secondary') };
   },
@@ -159,7 +159,7 @@ register({
 register({
   path: 'servicebus queue create',
   summary: 'Create a tail.',
-  args: [A.rg(), nsArg, A.name('Nombre de la cola.'), mdcArg, { name: 'lock_duration', opts: ['--lock-duration'], help: 'Duration of blocking (ISO 8601, e.g. PT1M).' }],
+  args: [A.rg(), nsArg, A.name('Queue name.'), mdcArg, { name: 'lock_duration', opts: ['--lock-duration'], help: 'Duration of blocking (ISO 8601, e.g. PT1M).' }],
   table: countTable,
   run(a, ctx) {
     const n = ns(ctx, a);
@@ -170,7 +170,7 @@ register({ path: 'servicebus queue list', summary: 'Get the tails ready.', args:
 register({
   path: 'servicebus queue show',
   summary: 'Displays a queue (countDetails indicates active and failed messages).',
-  args: [A.rg(), nsArg, A.name('Nombre de la cola.')],
+  args: [A.rg(), nsArg, A.name('Queue name.')],
   table: countTable,
   run(a, ctx) {
     const n = ns(ctx, a);
@@ -182,7 +182,7 @@ register({
 register({
   path: 'servicebus queue delete',
   summary: 'Remove a tail.',
-  args: [A.rg(), nsArg, A.name('Nombre de la cola.')],
+  args: [A.rg(), nsArg, A.name('Queue name.')],
   run(a, ctx) {
     const n = ns(ctx, a);
     patchResource(n.id, (x) => void delete sbData(x).queues[String(a.name).toLowerCase()], { ...op(ctx), action: 'Microsoft.ServiceBus/namespaces/queues/delete', opName: `Remove Queue ${a.name}` });
@@ -194,7 +194,7 @@ register({
 register({
   path: 'servicebus topic create',
   summary: 'Creates a theme (publication/subscription; requires Standard level).',
-  args: [A.rg(), nsArg, A.name('Nombre del tema.')],
+  args: [A.rg(), nsArg, A.name('Topic name.')],
   run(a, ctx) {
     const n = ns(ctx, a);
     const t = createTopic(n, a.name, ctx.principal);
@@ -205,7 +205,7 @@ register({ path: 'servicebus topic list', summary: 'List the topics.', args: [A.
 register({
   path: 'servicebus topic delete',
   summary: 'Removes a theme and your subscriptions.',
-  args: [A.rg(), nsArg, A.name('Nombre del tema.')],
+  args: [A.rg(), nsArg, A.name('Topic name.')],
   run(a, ctx) {
     const n = ns(ctx, a);
     patchResource(n.id, (x) => void delete sbData(x).topics[String(a.name).toLowerCase()], { ...op(ctx), action: 'Microsoft.ServiceBus/namespaces/topics/delete', opName: `Remove Theme ${a.name}` });
@@ -217,7 +217,7 @@ register({
 register({
   path: 'servicebus topic subscription create',
   summary: 'Create a subscription to a theme (by default you receive all messages: rule $Default 1=1).',
-  args: [A.rg(), nsArg, topicArg, A.name('Nombre de la suscripción.'), mdcArg],
+  args: [A.rg(), nsArg, topicArg, A.name('Subscription name.'), mdcArg],
   table: countTable,
   run(a, ctx) {
     const n = ns(ctx, a);
@@ -225,11 +225,11 @@ register({
   },
 });
 register({ path: 'servicebus topic subscription list', summary: 'List subscriptions for a topic.', args: [A.rg(), nsArg, topicArg], table: countTable, run: (a, ctx) => { const n = ns(ctx, a); const t = sbData(n).topics[String(a.topic_name).toLowerCase()]; if (!t) throw new ArmError('NotFound', `Topic ${a.topic_name} not found.`, 404); return Object.values(t.subscriptions).map((x) => entityJson(n, `topics/${t.name}/subscriptions`, x)); } });
-register({ path: 'servicebus topic subscription show', summary: 'Show a subscription.', args: [A.rg(), nsArg, topicArg, A.name('Nombre de la suscripción.')], table: countTable, run: (a, ctx) => { const n = ns(ctx, a); return entityJson(n, `topics/${a.topic_name}/subscriptions`, getSubscription(n, a.topic_name, a.name)); } });
+register({ path: 'servicebus topic subscription show', summary: 'Show a subscription.', args: [A.rg(), nsArg, topicArg, A.name('Subscription name.')], table: countTable, run: (a, ctx) => { const n = ns(ctx, a); return entityJson(n, `topics/${a.topic_name}/subscriptions`, getSubscription(n, a.topic_name, a.name)); } });
 register({
   path: 'servicebus topic subscription delete',
   summary: 'Removes a subscription.',
-  args: [A.rg(), nsArg, topicArg, A.name('Nombre de la suscripción.')],
+  args: [A.rg(), nsArg, topicArg, A.name('Subscription name.')],
   run(a, ctx) {
     const n = ns(ctx, a);
     getSubscription(n, a.topic_name, a.name);
@@ -242,7 +242,7 @@ register({
 register({
   path: 'servicebus topic subscription rule create',
   summary: 'Create a SQL filter rule in a subscription.',
-  args: [A.rg(), nsArg, topicArg, subArg, A.name('Nombre de la regla.'), { name: 'filter_sql_expression', opts: ['--filter-sql-expression'], help: "Expression, e.g. priority = 'high'.", required: true }],
+  args: [A.rg(), nsArg, topicArg, subArg, A.name('Rule name.'), { name: 'filter_sql_expression', opts: ['--filter-sql-expression'], help: "Expression, e.g. priority = 'high'.", required: true }],
   examples: [{ title: 'Just urgent requests.', cmd: "az servicebus topic subscription rule create -g rg-mensajes --namespace-name sb-tienda-ana --topic-name pedidos --subscription-name urgentes -n solo-alta --filter-sql-expression \"prioridad = 'alta'\"" }],
   run(a, ctx) {
     const n = ns(ctx, a);
@@ -254,7 +254,7 @@ register({ path: 'servicebus topic subscription rule list', summary: 'Lists the 
 register({
   path: 'servicebus topic subscription rule delete',
   summary: 'Removes a rule. A ruleless subscription does not receive any message.',
-  args: [A.rg(), nsArg, topicArg, subArg, A.name('Nombre de la regla.')],
+  args: [A.rg(), nsArg, topicArg, subArg, A.name('Rule name.')],
   run(a, ctx) {
     setRule(ns(ctx, a), a.topic_name, a.subscription_name, a.name, null, ctx.principal);
     return undefined;

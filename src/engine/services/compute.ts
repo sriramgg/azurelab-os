@@ -3,7 +3,7 @@ import type { CloudState, FsDir, PrincipalRef, Resource } from '../types';
 import { sendEmail } from './monitor';
 import { getState, changed } from '../store';
 import { ArmError } from '../errors';
-import { authorize, checkLocks, createImmediate, findResource, logActivity, notFound, provisionDelay } from '../arm';
+import { evaluatePolicies, findRg, authorize, checkLocks, createImmediate, findResource, logActivity, notFound, provisionDelay } from '../arm';
 import { findVmSize } from '../catalog';
 import { ciEq, guid, nowIso, sleep } from '../util';
 import { vmNic, vmPowerState, powerStateCode } from '../providers/compute';
@@ -80,7 +80,7 @@ export function enforceAutoShutdown(s: CloudState = getState(), now = new Date()
       vm.data!.powerState = 'deallocated';
       vm.data!.powerLog = [...(vm.data!.powerLog ?? []), { t: Date.now(), state: 'deallocated' }].slice(-60);
       logActivity({ operationNameValue: 'Microsoft.Compute/virtualMachines/deallocate/action', operationName: 'Unsign virtual machine (automatic shutdown)', status: 'Succeeded', resourceId: vm.id, subscriptionId: vm.subscriptionId, caller: 'Microsoft.DevTestLab/schedules', correlationId: guid() });
-      if (cfg.email) sendEmail(cfg.email, `Apagado automático de ${vm.name}`, `La máquina virtual ${vm.name} (grupo ${vm.resourceGroup}) se ha desasignado a las ${String(cfg.time).slice(0, 2)}:${String(cfg.time).slice(2)} UTC según su programación de apagado automático.\n\nMientras esté desasignada no genera coste de proceso. Para volver a usarla: az vm start -g ${vm.resourceGroup} -n ${vm.name}`);
+      if (cfg.email) sendEmail(cfg.email, `Automatic ${vm.name} shutdown`, `VM ${vm.name} in resource group ${vm.resourceGroup} was deallocated at ${String(cfg.time).slice(0, 2)}:${String(cfg.time).slice(2)} UTC by its automatic shutdown schedule.\n\nCompute charges stop while the VM is deallocated. To restart it, run az vm start -g ${vm.resourceGroup} -n ${vm.name}`);
     }
     changed();
   }
@@ -93,7 +93,6 @@ export async function resizeVm(id: string, size: string, principal: PrincipalRef
   if (!info) throw new ArmError('InvalidParameter', `The value ${size} provided for the VM size is not valid.`);
   authorize(principal, 'Microsoft.Compute/virtualMachines/write', vm.id);
   checkLocks(vm.id, 'write', s);
-  const { evaluatePolicies, findRg } = await import('../arm');
   const rg = findRg(vm.subscriptionId, vm.resourceGroup, s);
   const ev = evaluatePolicies({ kind: 'resource', id: vm.id, name: vm.name, type: vm.type, location: vm.location, tags: vm.tags, properties: { hardwareProfile: { vmSize: info.name } }, rgTags: rg?.tags }, s);
   if (ev.deny) {

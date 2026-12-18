@@ -87,12 +87,12 @@ export function riskyFiles(paths: string[]): { path: string; kind: 'secreto' | '
   for (const p of paths) {
     const name = p.split('/').pop() ?? p;
     const top = p.split('/')[0];
-    if (/^\.env(\..+)?$/.test(name) && !/\.(example|sample|template)$/.test(name)) add(p, 'secreto', 'configuración local con posibles secretos');
-    else if (name === 'local.settings.json') add(p, 'secreto', 'configuración local de Azure Functions');
-    else if (/\.(pem|pfx|key|p12)$/.test(name) || /^id_(rsa|ed25519|ecdsa)$/.test(name)) add(p, 'secreto', 'clave privada o certificado');
-    else if (/^terraform\.tfstate(\.backup)?$/.test(name)) add(p, 'secreto', 'estado de Terraform con valores sensibles');
-    else if (top === '.git') add('.git/', 'secreto', 'historial completo del repositorio');
-    else if (top === 'node_modules') add('node_modules/', 'sobra', 'dependencias de tu sistema; se instalan en el destino');
+    if (/^\.env(\..+)?$/.test(name) && !/\.(example|sample|template)$/.test(name)) add(p, 'secreto', 'local configuration with possible secrets');
+    else if (name === 'local.settings.json') add(p, 'secreto', 'Azure Functions local configuration');
+    else if (/\.(pem|pfx|key|p12)$/.test(name) || /^id_(rsa|ed25519|ecdsa)$/.test(name)) add(p, 'secreto', 'private key or certificate');
+    else if (/^terraform\.tfstate(\.backup)?$/.test(name)) add(p, 'secreto', 'Terraform state containing sensitive values');
+    else if (top === '.git') add('.git/', 'secreto', 'complete repository history');
+    else if (top === 'node_modules') add('node_modules/', 'sobra', 'dependencies of your system; they are installed in the destination');
   }
   return out;
 }

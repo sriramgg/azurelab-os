@@ -172,7 +172,7 @@ const rm: CommandDef = {
     for (const p of rest) {
       const abs = ctx.sess.resolve(p);
       if (abs === '/' || abs === ctx.sess.home) {
-        eprintln(ctx.io, `rm: refusing to remove '${p}' (el simulador protege este directorio)`);
+        eprintln(ctx.io, `rm: refusing to remove '${p}' (the simulator protects this directory)`);
         code = 1;
         continue;
       }
@@ -278,7 +278,7 @@ function headTail(which: 'head' | 'tail'): CommandDef {
         if (sel.length) ctx.io.out(sel.join('\n') + '\n');
       }
       if (which === 'tail' && flags.has('f')) {
-        println(ctx.io, C.dim('(tail -f: esperando nuevas líneas, pulsa Ctrl+C para salir)'));
+        println(ctx.io, C.dim('(tail -f: waiting for new lines, tap Ctrl+C to exit)'));
         for (;;) await delay(1000, ctx.io);
       }
       return 0;
@@ -961,7 +961,7 @@ const editor: CommandDef = {
   fn(argv, ctx) {
     const file = argv.slice(1).find((a) => !a.startsWith('-'));
     if (!ctx.sess.ui.openEditor) {
-      eprintln(ctx.io, `${argv[0]}: no hay un terminal interactivo disponible`);
+      eprintln(ctx.io, `${argv[0]}: no interactive terminal available`);
       return 1;
     }
     if (!file) {
@@ -975,11 +975,11 @@ const editor: CommandDef = {
     }
     const parent = abs.split('/').slice(0, -1).join('/') || '/';
     if (!ctx.sess.fs.isDir(parent)) {
-      eprintln(ctx.io, `${argv[0]}: ${file}: el directorio no existe`);
+      eprintln(ctx.io, `${argv[0]}: ${file}: directory does not exist`);
       return 1;
     }
     ctx.sess.ui.openEditor(abs);
-    if (argv[0] !== 'code') println(ctx.io, C.dim(`(Se ha abierto el editor integrado del simulador para ${file}; guarda con Ctrl+S)`));
+    if (argv[0] !== 'code') println(ctx.io, C.dim(`(The built-in simulator editor for ${file} has been opened; saves with Ctrl+S)`));
     return 0;
   },
 };
@@ -1119,7 +1119,7 @@ const man: CommandDef = {
       println(ctx.io, 'What manual page do you want?\nFor example, try \'man man\'.');
       return 1;
     }
-    println(ctx.io, C.dim(`(El simulador no incluye páginas man. Prueba "${cmd} --help" o "help".)`));
+    println(ctx.io, C.dim(`(The simulator does not include man pages. Try "${cmd} --help" or "help".)`));
     return 0;
   },
 };
@@ -1154,7 +1154,7 @@ export const CORE_COMMANDS: Record<string, CommandDef> = {
   tree,
   chmod,
   chown: yesNoop,
-  ln: { fn: (argv, ctx) => (eprintln(ctx.io, 'ln: los enlaces no están soportados en el simulador'), 1) },
+  ln: { fn: (argv, ctx) => (eprintln(ctx.io, 'ln: links are not supported in the simulator'), 1) },
   basename,
   dirname,
   realpath,

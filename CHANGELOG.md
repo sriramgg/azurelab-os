@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.3.0 · 18 December 2026
+
+- Added [guided exercises](docs/advanced-lab.md) for private connectivity, HTTP routing, AKS diagnostics and recovery.
+- Validate subnet changes, peer access and NSG rules. A rejected policy update now restores the previous resource configuration.
+- Added Application Gateway, Front Door and load balancer wizards, local probes, origin failover and request traces.
+- Added workload autoscaling with simulated demand, HTTP readiness and liveness checks, and restart events.
+- Connected AKS monitoring to Log Analytics in the portal. Fixed diagnostic category filters, alert aggregation and action group handling.
+- Updated English starter projects, CLI help, alerts, deployment errors and query diagnostics. Existing files and saved lab identifiers remain intact.
+- Added three rotating recovery points per save file with downloads in Settings. Kept the existing Windows paths and Docker volume.
+
 ## 3.2.0 · 18 December 2026
 
 - Added a [Kubernetes troubleshooting lab](docs/kubernetes-lab.md) with namespace selection, node pool creation, deployment scaling, image updates, rollback, logs and events.

@@ -126,14 +126,14 @@ export function authorize(principal: PrincipalRef | null | undefined, action: st
         'AuthorizationPermissionMismatch',
         `This request is not authorized to perform this operation using this permission. Caller '${principal.name}' (objectId ${principal.objectId}) needs data action '${action}' on scope '${scope}'.`,
         403,
-        'Las acciones de plano de datos (DataActions) requieren roles específicos como "Storage Blob Data Contributor" o "Key Vault Secrets Officer". Ser Owner no basta.',
+        'Data plane actions require specific roles such as "Storage Blob Data Contributor" or "Key Vault Secrets Officer". Being Owner is not enough.',
       );
     }
     throw new ArmError(
       'AuthorizationFailed',
       `The client '${principal.name}' with object id '${principal.objectId}' does not have authorization to perform action '${action}' over scope '${scope}' or the scope is invalid. If access was recently granted, please refresh your credentials.`,
       403,
-      'Revisa las asignaciones de roles (az role assignment list --assignee ...) del principal en ese ámbito.',
+      'Check the role assignments for this principal at the requested scope with az role assignment list --assignee ...',
     );
   }
 }
@@ -158,7 +158,7 @@ export function checkLocks(targetId: string, op: 'write' | 'delete', s: CloudSta
       'ScopeLocked',
       `The scope '${targetId}' cannot perform ${op} operation because following scope(s) are locked: '${scopes}'. Please remove the lock and try again.`,
       409,
-      `Hay un bloqueo ${relevant.map((l) => `"${l.name}" (${l.level})`).join(', ')}. Elimínalo con "az lock delete" o desde Bloqueos en el portal si realmente quieres continuar.`,
+      `This resource has a lock: ${relevant.map((l) => `"${l.name}" (${l.level})`).join(', ')}. To continue, remove the lock using az lock delete or Locks in the portal.`,
     );
   }
 }
@@ -258,7 +258,7 @@ function throwPolicyDenied(name: string, deny: NonNullable<ReturnType<typeof eva
     'RequestDisallowedByPolicy',
     `Resource '${name}' was disallowed by policy. Policy identifiers: '${ident}'.`,
     403,
-    `La directiva "${deny.def.displayName}" asignada en este ámbito bloquea la operación. Revisa Directivas > Asignaciones.`,
+    `The policy "${deny.def.displayName}" blocks this operation at the selected scope.`,
   );
 }
 
@@ -394,7 +394,7 @@ export async function deleteResourceGroup(name: string, opts: OpOpts = {}): Prom
       'DenyAssignmentAuthorizationFailed',
       `The client '${principal!.name}' has permission to perform action 'Microsoft.Resources/subscriptions/resourceGroups/delete' on scope '${rg.id}'; however, the access is denied because of the deny assignment with name 'Managed resource group deny assignment' and Id '${guid()}' at scope '${rg.id}'.`,
       403,
-      'Este grupo de recursos lo administra otro recurso (por ejemplo un clúster AKS). Elimina el recurso propietario y el grupo se borrará solo.',
+      'Another resource manages this group. Delete the parent resource to remove the group.',
     );
   }
   const corr = opts.correlationId ?? guid();
@@ -461,7 +461,7 @@ export async function putResource(input: ArmInput, rgName: string, opts: OpOpts 
   }
   const provider = getProvider(input.type);
   if (!provider) {
-    throw new ArmError('NoRegisteredProviderFound', `No registered resource provider found for type '${input.type}'. (El simulador todavía no soporta este tipo de recurso.)`, 400);
+    throw new ArmError('NoRegisteredProviderFound', `No registered resource provider found for type '${input.type}'. (The simulator does not support this type of resource yet.)`, 400);
   }
   if (!input.name || !String(input.name).trim()) throw new ArmError('InvalidResourceName', 'The resource name cannot be empty.');
   const name = String(input.name);
@@ -494,11 +494,11 @@ export async function putResource(input: ArmInput, rgName: string, opts: OpOpts 
         'ConflictError',
         `A vault with the same name already exists in deleted state. You need to either recover or purge existing key vault. Follow this link https://go.microsoft.com/fwlink/?linkid=2149745 for more information on soft delete.`,
         409,
-        'El almacén está en estado de eliminación temporal (soft delete). Usa "az keyvault recover" o "az keyvault purge".',
+        'The vault is soft-deleted. Use "az keyvault recover" or "az keyvault purge".',
       );
     }
     if (takenByOther || takenHere) {
-      throw new ArmError(provider.global.code, provider.global.message(shortName), 409, 'Este tipo de recurso necesita un nombre único en todo Azure (forma parte de un nombre DNS). Añade un sufijo, por ejemplo tus iniciales y un número.');
+      throw new ArmError(provider.global.code, provider.global.message(shortName), 409, 'This type of resource needs a unique name throughout Azure (it is part of a DNS name). Add a suffix, for example your initials and a number.');
     }
   }
 
@@ -554,7 +554,7 @@ export function createImmediate(input: ArmInput, rgName: string, subscriptionId:
   const rg = findRg(subscriptionId, rgName, s);
   if (!rg) throw new ArmError('ResourceGroupNotFound', `Resource group '${rgName}' could not be found.`, 404);
   const provider = getProvider(input.type);
-  if (!provider) throw new ArmError('NoRegisteredProviderFound', `Tipo no soportado: ${input.type}`);
+  if (!provider) throw new ArmError('NoRegisteredProviderFound', `Unsupported type: ${input.type}`);
   const id = resourceId(subscriptionId, rg.name, provider.type, input.name);
   const existing = findResource(id, s);
   const ctx: BuildCtx = { state: s, principal: principal ?? portalPrincipal(), subscriptionId, resourceGroup: rg, id, existing };
@@ -576,12 +576,22 @@ export function patchResource(id: string, fn: (r: Resource) => void, opts: OpOpt
   const principal = opts.principal === undefined ? portalPrincipal() : opts.principal;
   if (!opts.skipAuth) authorize(principal, opts.action ?? `${r.type}/write`, r.id);
   if (!opts.action || opts.action.endsWith('/write')) checkLocks(r.id, 'write', s);
-  fn(r);
-  const provider = getProvider(r.type);
-  if (provider && !provider.hidden) {
-    const rg = findRg(r.subscriptionId, r.resourceGroup, s);
-    const ev = evaluatePolicies({ kind: 'resource', id: r.id, name: r.name, type: r.type, location: r.location, tags: r.tags, sku: r.sku, properties: r.properties, rgTags: rg?.tags }, s);
-    if (ev.deny) throwPolicyDenied(r.name, ev.deny, { kind: 'resource', id: r.id, name: r.name, type: r.type, location: r.location, tags: r.tags }, principal!, r.subscriptionId);
+  // A rejected edit must not leak into the next autosave.
+  const previous = s.policyAssignments.length ? structuredClone(r) : undefined;
+  try {
+    fn(r);
+    const provider = getProvider(r.type);
+    if (provider && !provider.hidden) {
+      const rg = findRg(r.subscriptionId, r.resourceGroup, s);
+      const ev = evaluatePolicies({ kind: 'resource', id: r.id, name: r.name, type: r.type, location: r.location, tags: r.tags, sku: r.sku, properties: r.properties, rgTags: rg?.tags }, s);
+      if (ev.deny) throwPolicyDenied(r.name, ev.deny, { kind: 'resource', id: r.id, name: r.name, type: r.type, location: r.location, tags: r.tags }, principal!, r.subscriptionId);
+    }
+  } catch (error) {
+    if (previous) {
+      for (const key of Object.keys(r)) if (!(key in previous)) Reflect.deleteProperty(r,key);
+      Object.assign(r,previous);
+    }
+    throw error;
   }
   logActivity({
     operationNameValue: opts.action ?? `${r.type}/write`,

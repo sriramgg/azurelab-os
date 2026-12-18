@@ -27,7 +27,7 @@ export function findProject(nameOrId: string): DevOpsProject | undefined {
 }
 
 export function getProject(nameOrId: string | undefined): DevOpsProject {
-  if (!nameOrId) throw new ArmError('DevOpsError', 'TF400813: Project name is required. Usa --project o az devops configure --defaults project=<nombre>.', 400);
+  if (!nameOrId) throw new ArmError('DevOpsError', 'TF400813: Project name is required. Use --project or az devops configure --defaults project=<name>.', 400);
   const p = findProject(nameOrId);
   if (!p) throw new ArmError('DevOpsError', `TF200016: The following project does not exist: ${nameOrId}. Verify that the name of the project is correct and that the project exists on the specified Azure DevOps Server.`, 404);
   return p;

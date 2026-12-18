@@ -167,7 +167,7 @@ az webapp create -g rg-nivel11 -p plan-cd -n $APP --runtime "NODE:20-lts"
 ${SC_FOR('rg-nivel11', 'sp-cd-lab')}
 cd ~/lab-devops && git checkout main && git pull
 git checkout -b feature/cd
-sed -i "s/<NOMBRE_DE_TU_WEBAPP>/$APP/" azure-pipelines.yml
+sed -i "s/<WEB_APP_NAME>/$APP/" azure-pipelines.yml
 git commit -am "Configura la web app del pipeline" && git push -u origin feature/cd
 ${PR_FLOW('feature/cd', 'CD')}
 az pipelines create --name cd-app --repository lab-devops --branch main --yml-path /azure-pipelines.yml`,
@@ -212,7 +212,7 @@ az repos import create --git-source-url https://github.com/azure-lab/app-node --
 ${SC_FOR('rg-final', 'sp-final')}`,
     () => void createEnvironment(project('final'), 'prod', true, [getState().me.displayName]),
     `cd ~ && git clone $(az repos show -r final --query remoteUrl -o tsv) && cd final
-sed -i "s/<NOMBRE_DE_TU_WEBAPP>/$APP/" azure-pipelines.yml
+sed -i "s/<WEB_APP_NAME>/$APP/" azure-pipelines.yml
 ${PROD_STAGE}
 git commit -am "Pipeline completo" && git push
 az pipelines create --name release --repository final --branch main --yml-path /azure-pipelines.yml
@@ -237,7 +237,7 @@ az aks create -g rg-final-k8s -n aks-final --node-count 2 --generate-ssh-keys --
     },
     `cd ~/final && git checkout main && git pull
 git checkout -b feature/k8s
-sed -i "s/<TU_ACR>/$ACR/" k8s/deployment.yaml
+sed -i "s/<YOUR_ACR>/$ACR/" k8s/deployment.yaml
 cat > k8s-pipeline.yml <<'EOF'
 trigger:
 - main

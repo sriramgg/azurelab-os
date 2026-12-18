@@ -62,7 +62,7 @@ export function setAppSettings(id: string, settings: Record<string, string>, slo
   }
   site.properties.siteConfig.appSettings = list;
   site.data!.stickySettings = [...new Set([...(site.data!.stickySettings ?? []), ...Object.keys(slotSettings)])];
-  siteLog(site, `App settings updated: ${Object.keys(all).join(', ')} (la aplicación se reinicia)`);
+  siteLog(site, `App settings updated: ${Object.keys(all).join(', ')} (app restarts)`);
   logActivity({ operationNameValue: `${site.type}/config/write`, operationName: 'Update Application Settings', status: 'Succeeded', resourceId: site.id, subscriptionId: site.subscriptionId, caller: principal?.name });
   changed();
   return appSettingsList(site);
@@ -116,8 +116,8 @@ export async function deployContent(id: string, files: Record<string, string>, o
   const start = nowIso();
   const kind = detectKind(files);
   const runtime: string = site.properties.siteConfig?.linuxFxVersion ?? '';
-  if (kind === 'node' && runtime && !runtime.toUpperCase().startsWith('NODE')) siteLog(site, `ADVERTENCIA: se ha desplegado una app Node.js en un runtime ${runtime}`);
-  if (kind === 'python' && runtime && !runtime.toUpperCase().startsWith('PYTHON')) siteLog(site, `ADVERTENCIA: se ha desplegado una app Python en un runtime ${runtime}`);
+  if (kind === 'node' && runtime && !runtime.toUpperCase().startsWith('NODE')) siteLog(site, `WARNING: a Node.js app has been deployed in a ${runtime} runtime`);
+  if (kind === 'python' && runtime && !runtime.toUpperCase().startsWith('PYTHON')) siteLog(site, `WARNING: a Python app has been deployed in a ${runtime} runtime`);
   siteLog(site, `Deployment started by ${opts.deployer}`);
   if (files['package.json']) siteLog(site, 'Oryx: detected Node.js app, running npm install --production');
   if (files['requirements.txt']) siteLog(site, 'Oryx: detected Python app, running pip install -r requirements.txt');
@@ -197,14 +197,14 @@ export function resolveSetting(site: Resource, value: string): { value: string; 
     vaultName = /VaultName=([^;]+)/i.exec(inner)?.[1];
     secretName = /SecretName=([^;]+)/i.exec(inner)?.[1];
   }
-  if (!vaultName || !secretName) return { value, resolved: false, error: 'Formato de referencia no válido' };
+  if (!vaultName || !secretName) return { value, resolved: false, error: 'Invalid reference format' };
   const s = getState();
   const vault = findVault(vaultName, s);
-  if (!vault) return { value, resolved: false, error: `Almacén "${vaultName}" no encontrado` };
+  if (!vault) return { value, resolved: false, error: `Vault "${vaultName}" was not found.` };
   const ids = identityPrincipalIds(site);
-  if (!ids.length) return { value, resolved: false, error: 'MSINotEnabled: la aplicación no tiene identidad administrada' };
+  if (!ids.length) return { value, resolved: false, error: 'MSINotEnabled: application has no identity managed' };
   const ok = ids.some((oid) => kvCanRead(vault, { type: 'ServicePrincipal', objectId: oid, name: oid, displayName: site.name }, s));
-  if (!ok) return { value, resolved: false, error: 'AccessToKeyVaultDenied: la identidad de la app no tiene permiso para leer secretos' };
+  if (!ok) return { value, resolved: false, error: 'AccessToKeyVaultDenied: the app identity is not allowed to read secrets' };
   const sec = vault.data?.secrets?.[secretName];
   if (!sec || sec.deleted) return { value, resolved: false, error: `SecretNotFound: ${secretName}` };
   const v = sec.versions[sec.versions.length - 1];
@@ -225,7 +225,7 @@ export function envFor(site: Resource): Record<string, string> {
 }
 
 const DEFAULT_PAGE = (name: string) =>
-  `<!DOCTYPE html><html><head><title>Microsoft Azure App Service - Welcome</title></head><body><h1>Your web app is running and waiting for your content</h1><p>${name} está lista. Despliega tu código con <code>az webapp deploy</code>, desde un pipeline o con Git.</p></body></html>`;
+  `<!DOCTYPE html><html><head><title>Microsoft Azure App Service - Welcome</title></head><body><h1>Your web app is running and waiting for your content</h1><p>${name} is ready. Deploy your code with <code>az webapp deploy</code>, a pipeline or Git.</p></body></html>`;
 
 export function siteHttp(site: Resource, path: string, https: boolean): HttpResponse {
   const s = getState();

@@ -1,3 +1,4 @@
+import { GATEWAY, FRONT_DOOR, LOAD_BALANCER, origins } from '../../engine/providers/edge';
 import { labLabel } from '../../engine/labLabel';
 // Asistentes de creación de recursos (como "Create" en el portal). Cada asistente genera los comandos az
 // equivalentes, que se muestran en "Review + Create" y se ejecutan contra la nube simulada.
@@ -110,7 +111,33 @@ const tagsField: F = { key: 'tags', label: 'Tags', tab: 'Tags', type: 'textarea'
 
 // ---------------------------------------------------------------- definiciones de asistentes
 
+function routeWizard(id:'gateway'|'frontdoor',type:string,label:string):WizardDef {
+  const options = (v:V,s:CloudState) => origins(type,v.sub,s).map(r=>({value:r.id,label:r.name+' · '+r.type.split('/').pop()}));
+  const validate = (value:string) => /^\/(?!\/)[^\s?#]*$/.test(value) ? null : 'Enter a path beginning with / without a query or fragment.';
+  return { id,type,title:'Create '+label,icon:'network',intro:'Configure priority routing and an HTTP health probe. This lab command runs only in the simulator.',
+    tabs:['Basics','Routing','Tags'], fields:[
+      ...baseFields(type),
+      {key:'primary',tab:'Routing',label:'Primary origin',type:'select',required:true,options:(v,s)=>[{value:'',label:'Select an origin'},...options(v,s)],
+        help:'Start with an App Service. You can also use a load balancer or AKS ingress.'},
+      {key:'secondary',tab:'Routing',label:'Backup origin',type:'select',options:(v,s)=>[{value:'',label:'None'},...options(v,s).filter(o=>o.value!==v.primary)]},
+      {key:'prefix',tab:'Routing',label:'Path prefix',required:true,def:()=>'/',validate},
+      {key:'probe',tab:'Routing',label:'Probe path',required:true,def:()=>'/',validate,help:'A healthy origin returns HTTP 200.'},tagsField],
+    commands:v=>[...rgCmd(v),{title:'Create '+label,args:['network','lab-route','create','--kind',id,'-g',rgName(v),'-n',v.name,'-l',v.location,
+      '--primary',v.primary,...(v.secondary?['--secondary',v.secondary]:[]),'--prefix',v.prefix,'--probe',v.probe,...tagArgs(v)]}],
+    target:v=>resourceId(v.sub,rgName(v),type,v.name),
+  };
+}
+
 const WIZARDS: Record<string, WizardDef> = {
+  gateway:routeWizard('gateway',GATEWAY,'Application Gateway'),
+  frontdoor:routeWizard('frontdoor',FRONT_DOOR,'Front Door profile'),
+  lb:{id:'lb',title:'Create load balancer',icon:'lb',type:LOAD_BALANCER,
+    intro:'Create a Standard load balancer, a public IP and a backend pool. Add the probe and rule under Traffic.',
+    tabs:['Basics','Tags'],fields:[...baseFields(LOAD_BALANCER),tagsField],
+    commands:v=>[...rgCmd(v),{title:'Create load balancer',args:['network','lb','create','-g',rgName(v),'-n',v.name,'-l',v.location,
+      '--public-ip-address',v.name+'-pip','--sku','Standard',...tagArgs(v)]}],
+    target:v=>resourceId(v.sub,rgName(v),LOAD_BALANCER,v.name)},
+
   rg: {
     id: 'rg',
     title: 'Create a resource group',
@@ -501,6 +528,7 @@ export function CreateWizard({ id }: { id: string }) {
   if (id === 'vnet') {
     if (!parseCidr(v.space)) errors.space = 'Enter a valid IPv4 network in CIDR notation.';
     if (!parseCidr(v.subnetPrefix)) errors.subnetPrefix = 'Enter a valid IPv4 subnet.';
+    else if (parseCidr(v.subnetPrefix)!.bits > 29) errors.subnetPrefix = 'Choose a subnet of /29 or larger.';
     else if (!cidrContains(v.space, v.subnetPrefix)) errors.subnetPrefix = 'The subnet must be inside the virtual network address space.';
   }
   if (v.rg && v.rg !== '__new__' && !s.resourceGroups.some(g => g.subscriptionId === v.sub && g.name === v.rg))
@@ -512,6 +540,8 @@ export function CreateWizard({ id }: { id: string }) {
   const allTabs = [...def.tabs, 'Review + Create'];
   const set = (k: string, val: any) => {
     const next = {...v, [k]:val};
+    if (k === 'primary') next.secondary = '';
+    if (k === 'sub' && ['gateway','frontdoor'].includes(id)) Object.assign(next,{primary:'',secondary:''});
     if (k === 'sub') Object.assign(next, {rg:'', server:'', acr:'', ws:''});
     if (k === 'sub' || k === 'location') next.plan = '';
     if (id === 'vm' && ['sub','rg','location'].includes(k)) {next.vnet = ''; next.subnet = '';}

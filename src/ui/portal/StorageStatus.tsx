@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { flushSave, getState } from '../../engine/store';
-import { readKey, recoveredData, retrySave, saveStatus, subscribeSave, mirrorEnabled } from '../../engine/persistence';
+import { isRemote, readKey, recoveredData, retrySave, saveStatus, subscribeSave, mirrorEnabled } from '../../engine/persistence';
 import { setUi } from '../uiStore';
 
 const messages = {
@@ -22,6 +22,27 @@ export function SaveWarning() {
     <button className="btn small" onClick={() => setUi({settingsOpen: true})}>Storage settings</button>
   </div>;
 }
+type Point = { file:string; url:string; time:number; bytes:number };
+function RecoveryPoints() {
+  const [points,setPoints]=useState<Point[]>();
+  const [error,setError]=useState(false);
+  return <div>
+    <button className="btn small" onClick={async()=>{
+      try {
+        const res=await fetch('/api/backups',{cache:'no-store'});
+        if (!res.ok) throw Error();
+        const data=await res.json();
+        if (!Array.isArray(data)) throw Error();
+        setPoints(data);
+        setError(false);
+      } catch {setPoints(undefined);setError(true);}
+    }}>Recovery points</button>
+    {error && <p role="alert">Could not load recovery points. Check the local server and try again.</p>}
+    {points && <p className="small">The server keeps up to three earlier saves per file. Export your current lab first. Download a copy below and use Import to review and confirm replacement.</p>}
+    {points?.length===0 && <p>No earlier saves yet.</p>}
+    {points?.map(p=><div key={p.url}><a download href={p.url}>{p.file==='nube.json'?'Cloud':'Academy'} · {new Date(p.time).toLocaleString('en-US')} · {Math.ceil(p.bytes/1024)} KiB</a></div>)}
+  </div>;
+}
 export function StorageStatus() {
   const status = useSyncExternalStore(subscribeSave, saveStatus, saveStatus);
   const s = getState();
@@ -40,6 +61,7 @@ export function StorageStatus() {
     <p className="muted small">{s.resourceGroups.length} resource groups · {s.resources.length} resources including dependencies · {Math.ceil(new Blob([readKey('azlab:cloud:v1') ?? '']).size / 1024)} KiB of simulated cloud data</p>
     {mirrorEnabled() && <p className="small">With the Windows launcher, open <code style={{overflowWrap:'anywhere'}}>%USERPROFILE%\AzureLabData\current</code>. Check <b>inventory.json</b> for resource names. Keep <b>nube.json</b> and <b>academia.json</b> private.</p>}
     {status !== 'conflict' && <button className="btn small" onClick={() => {flushSave(); void retrySave();}}>Save now</button>}
+    {isRemote() && <RecoveryPoints/>}
     {recovery.map((item,i) => item && <button className="btn small" key={i} onClick={() => download(i)}>Download recovered {i ? 'progress' : 'cloud'}</button>)}
   </div>;
 }

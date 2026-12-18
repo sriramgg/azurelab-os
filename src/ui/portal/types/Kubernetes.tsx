@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Resource } from '../../../engine/types';
 import {
-  applyObject, clusterRunning, createDeployment, deleteObject, deploymentPods, exposeDeployment,
+  autoscale, readyPod, updateChecks, applyObject, clusterRunning, createDeployment, deleteObject, deploymentPods, exposeDeployment,
   ingressHttp, kubeOf, podAge, podLogs, podReady, probeService, rolloutUndo, scaleDeployment,
   serviceEndpoints, setImage, type KMeta, type KService, type Probe,
 } from '../../../engine/services/kube';
@@ -93,6 +93,8 @@ function Deployments({r, ns}: Scoped) {
   const pods = k.pods.filter((p) => p.meta.namespace === ns);
   const events = k.events.filter((e) => (e.namespace ?? 'default') === ns).sort((a,b) => b.time.localeCompare(a.time));
   const selected = deployments.find((d) => key(d) === uid);
+  const hpa=k.hpas.find(h=>h.meta.namespace===ns && h.target===selected?.meta.name);
+  const first=selected?.template.containers[0];
   const pod = pods.find((p) => key(p) === uid);
   function edit(next = '', id = '') { setAction(next); setUid(id); }
   const failed = pods.find((p) => p.pullError);
@@ -106,10 +108,25 @@ function Deployments({r, ns}: Scoped) {
         <span className="muted">Ready counts show the current revision. Older pods can serve traffic during a rollout.</span></div>
       {(action === 'Deploy' || selected) && <Editor key={action+uid} title={action + ' ' + (selected?.meta.name ?? 'workload')} submit={action} close={() => edit()} save={(v) => {
         if (!selected) createDeployment(r,v('name'),v('image'),Number(v('replicas')),ns,Number(v('port')));
+        else if (action==='Autoscale') autoscale(r,selected,+v('min'),+v('max'),+v('cpu'),+v('demand'));
+        else if (action==='Probes') updateChecks(r,selected,+v('port'),v('readiness'),v('liveness'));
         else if (action === 'Scale') scaleDeployment(r, selected.meta.name, Number(v('replicas')), ns);
         else if (action === 'Update image') setImage(r, selected.meta.name, v('container'),v('image'),ns);
         else rolloutUndo(r, selected.meta.name, ns, Number(v('revision')));
       }}>
+        {action==='Autoscale' && selected && <>
+          <label>Minimum replicas<input className="input" type="number" name="min" min="1" max="100" required defaultValue={hpa?.min ?? 1}/></label>
+          <label>Maximum replicas<input className="input" type="number" name="max" min="1" max="100" required defaultValue={hpa?.max ?? 5}/></label>
+          <label>CPU target (%)<input className="input" type="number" name="cpu" min="1" max="100" required defaultValue={hpa?.cpu ?? 60}/></label>
+          <label>Simulated demand (%)<input className="input" type="number" name="demand" min="0" max="10000" required defaultValue={hpa?.demand ?? 240}/></label>
+          <p>Demand is the combined CPU load in units of one pod’s CPU request. At 240% demand and a 60% target, the lab requests four pods. Scaling to zero pauses this controller.</p>
+        </>}
+        {action==='Probes' && first && <>
+          <label>HTTP probe port<input className="input" type="number" min="1" max="65535" name="port" required defaultValue={first.readinessProbe?.httpGet.port ?? first.livenessProbe?.httpGet.port ?? first.ports?.[0]?.containerPort ?? 80}/></label>
+          <label>Readiness path<input className="input" name="readiness" placeholder="/" defaultValue={first.readinessProbe?.httpGet.path}/></label>
+          <label>Liveness path<input className="input" name="liveness" placeholder="/" defaultValue={first.livenessProbe?.httpGet.path}/></label>
+          <p>Leave a path blank to disable its check. A pod must pass readiness to serve traffic. Three consecutive liveness failures restart its first container. Watch Events for details.</p>
+        </>}
         {!selected && <Name value="web"/>}
         {selected && action === 'Update image' && <label>Container<select className="select" name="container">{selected.template.containers.map((c) => <option key={c.name}>{c.name}</option>)}</select></label>}
         {(!selected || action === 'Update image') && <label>Image<input className="input" name="image" required pattern="\S+" defaultValue={selected?.template.containers[0].image ?? 'nginx'}/></label>}
@@ -121,13 +138,16 @@ function Deployments({r, ns}: Scoped) {
       <DataTable rows={deployments} rowKey={key} empty="Create a deployment to run your first pods." columns={[
         {key:'name',title:'Deployment',render:d => <b>{d.meta.name}</b>},
         {key:'ready',title:'Ready',render:d => {
-          const ready = deploymentPods(k,d,true).filter((p) => p.status === 'Running').length;
+          const ready = deploymentPods(k,d,true).filter(readyPod).length;
           return <span className={'pill ' + (!d.replicas ? '' : ready === d.replicas ? 'ok' : 'warn')}>{ready}/{d.replicas}</span>;
         }},
         {key:'image',title:'Image',render:d => d.template.containers.map((c) => c.image).join(', ')},
         {key:'revision',title:'Revision',render:d => d.revision},
         {key:'actions',title:'Actions',render:d => <div className="row wrap">
-          {['Scale','Update image','Roll back'].map((label) => <button className="btn small" key={label} disabled={label === 'Roll back' && d.history.length < 2} onClick={() => edit(label,key(d))}>{label}</button>)}
+          {['Scale','Autoscale','Probes','Update image','Roll back'].map((label) => <button className="btn small" key={label} disabled={label === 'Roll back' && d.history.length < 2} onClick={() => edit(label,key(d))}>{label}</button>)}
+          {k.hpas.filter(h=>h.meta.namespace===ns && h.target===d.meta.name).map(h=><button key={key(h)} className="btn small" onClick={()=>{
+            deleteObject(r,'hpa',h.meta.name,ns);checkpoint();edit();
+          }}>Disable autoscale</button>)}
           <Remove r={r} meta={d.meta} kind="deployment"/>
         </div>},
       ]}/>

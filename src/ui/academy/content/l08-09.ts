@@ -505,7 +505,7 @@ az container logs -g rg-nivel9 -n aci-app
       steps: [
         { id: 'aks', title: 'Create a AKS cluster in rg-nivel9 and get your credentials', check: (c) => (aks9(c) ? (c.ran(/aks get-credentials/) ? true : 'Run az aks get-credentials to configure kubectl.') : 'There is no AKS cluster in rg-nivel9.') },
         { id: 'acrpull', title: 'Allow the cluster to download images from your ACR (AcrPull)', check: (c) => { const cl = aks9(c); const acr = acr9(c); const kp = cl && kubeletPrincipal(cl); return kp && acr && c.hasRole(kp.objectId, 'AcrPull', acr.name) ? true : 'The cluster identity does not have AcrPull in the registry (use --attach-acr).'; } },
-        { id: 'manifest', title: 'Edit ~/samples/app-node/k8s/deployment.yaml to use the image of your ACR', check: (c) => (/image:\s*\S+\.azurecr\.io\/app-node:v1/.test(c.file('samples/app-node/k8s/deployment.yaml') ?? '') && !(c.file('samples/app-node/k8s/deployment.yaml') ?? '').includes('<TU_ACR>') ? true : 'The manifest still uses <TU_ACR> or does not point to your record.') },
+        { id: 'manifest', title: 'Edit ~/samples/app-node/k8s/deployment.yaml to use the image of your ACR', check: (c) => (/image:\s*\S+\.azurecr\.io\/app-node:v1/.test(c.file('samples/app-node/k8s/deployment.yaml') ?? '') && !/<(TU|YOUR)_ACR>/.test(c.file('samples/app-node/k8s/deployment.yaml') ?? '') ? true : 'Replace the image placeholder with your registry name.') },
         { id: 'deploy', title: 'Apply manifests and get 2 pods of app-node in Running', check: (c) => { const a = appDeployment(c); if (!a) return 'There is no Deployment app-node in the cluster.'; return a.ready >= 2 ? true : `Pods ready: ${a.ready}/2. Check kubectl get pods and kubectl describe pod.`; } },
         { id: 'svc', title: 'Check that the Service LoadBalancer has external IP and the app responds', check: (c) => { const a = appDeployment(c); const svc = a?.k.services.find((x) => x.type === 'LoadBalancer' && x.externalIP); return svc && c.httpOk(`http://${svc.externalIP}:${svc.ports[0]?.port ?? 80}`) ? true : 'The service does not yet have external IP or does not respond.'; } },
       ],
@@ -513,7 +513,7 @@ az container logs -g rg-nivel9 -n aci-app
 ACR=$(az acr list -g rg-nivel9 --query "[0].name" -o tsv)
 az aks create -g rg-nivel9 -n aks-lab --node-count 2 --generate-ssh-keys --attach-acr $ACR
 az aks get-credentials -g rg-nivel9 -n aks-lab
-sed -i "s/<TU_ACR>/$ACR/" ~/samples/app-node/k8s/deployment.yaml
+sed -i "s/<[^>]*_ACR>/$ACR/" ~/samples/app-node/k8s/deployment.yaml
 kubectl apply -f ~/samples/app-node/k8s/
 kubectl get pods -w
 kubectl get service app-node
@@ -537,7 +537,7 @@ curl http://$(kubectl get service app-node -o jsonpath='{.status.loadBalancer.in
       solution: `\`\`\`bash
 ACR=$(az acr list -g rg-nivel9 --query "[0].name" -o tsv)
 cd ~/samples/app-node
-sed -i 's/Hola desde Azure Lab v1/Hola desde Azure Lab v2/' server.js
+sed -i 's/Azure Lab v1/Azure Lab v2/' server.js
 az acr build -r $ACR -t app-node:v2 .
 kubectl set image deployment/app-node app-node=$ACR.azurecr.io/app-node:v2
 kubectl rollout status deployment/app-node

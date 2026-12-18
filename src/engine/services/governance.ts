@@ -50,7 +50,7 @@ export function assignPolicy(
   const scope = canonicalizeScope(input.scope, s);
   authorize(principal, 'Microsoft.Authorization/policyAssignments/write', scope);
   const def = findPolicyDefinition(input.definition);
-  if (!def) throw new ArmError('PolicyDefinitionNotFound', `The policy definition '${input.definition}' could not be found.`, 404, 'Lista las definiciones con: az policy definition list --query "[].{name:name, displayName:displayName}" -o table');
+  if (!def) throw new ArmError('PolicyDefinitionNotFound', `The policy definition '${input.definition}' could not be found.`, 404, 'List definitions with: az policy definition list --query "[].{name:name, displayName:displayName}" -o table');
   const params: Record<string, { value: any }> = {};
   for (const [k, v] of Object.entries(input.params ?? {})) params[k] = v && typeof v === 'object' && 'value' in v ? v : { value: v };
   for (const k of Object.keys(def.parameters)) {

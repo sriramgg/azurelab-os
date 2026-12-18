@@ -25,7 +25,7 @@ export function findVault(name: string, s: CloudState = getState()): Resource | 
 export function getVault(name: string, s: CloudState = getState()): Resource {
   const v = findVault(name, s);
   if (!v) {
-    throw new ArmError('VaultNotFound', `The Vault '${name}' not found within subscription. (Si lo eliminaste, puede estar en estado de eliminación temporal: az keyvault list-deleted)`, 404);
+    throw new ArmError('VaultNotFound', `The Vault '${name}' not found within subscription. (If you deleted it, it may be in temporary removal status: az keyvault list-deleteed)`, 404);
   }
   return v;
 }
@@ -53,20 +53,20 @@ function deny(vault: Resource, p: PrincipalRef | null, op: KvOp, secret: string)
       'Forbidden',
       `Caller is not authorized to perform action on resource.\nIf role assignments, deny assignments or role definitions were changed recently, please observe propagation time.\nCaller: ${caller}\nAction: '${RBAC_ACTION[op]}'\nResource: '${vault.id.toLowerCase()}/secrets/${secret}'\nAssignment: (not found)\nDenyAssignmentId: null\nDecisionReason: null\nVault: ${vault.name};location=${vault.location}\n\nInner error: {\n    "code": "ForbiddenByRbac"\n}`,
       403,
-      'El almacén usa el modelo RBAC: asigna "Key Vault Secrets Officer" (leer/escribir) o "Key Vault Secrets User" (sólo leer) a esa identidad en el ámbito del almacén. Ser Owner no da acceso a los secretos.',
+      'The vault uses RBAC. Assign Key Vault Secrets Officer or Key Vault Secrets User for access to secrets.',
     );
   }
   throw new ArmError(
     'Forbidden',
     `The user, group or application '${caller}' does not have secrets ${op} permission on key vault '${vault.name};location=${vault.location}'. For help resolving this issue, please see https://go.microsoft.com/fwlink/?linkid=2125287\nInner error: {\n    "code": "AccessDenied"\n}`,
     403,
-    `El almacén usa directivas de acceso: añade una con "az keyvault set-policy --name ${vault.name} --object-id <id> --secret-permissions get list set".`,
+    `The vault uses access policies: add one with "az keyvault set-policy --name ${vault.name} --object-id <id> --secret-permissions get list set".`,
   );
 }
 
 function checkAccess(vault: Resource, p: PrincipalRef | null, op: KvOp, secret: string) {
   if (vault.properties.publicNetworkAccess === 'Disabled' || vault.properties.networkAcls?.defaultAction === 'Deny') {
-    throw new ArmError('ForbiddenByFirewall', `Client address is not authorized and caller is not a trusted service.\nClient address: 20.31.118.42\nCaller: oid=${p?.objectId}\nVault: ${vault.name};location=${vault.location}`, 403, 'El firewall del almacén bloquea tu IP.');
+    throw new ArmError('ForbiddenByFirewall', `Client address is not authorized and caller is not a trusted service.\nClient address: 20.31.118.42\nCaller: oid=${p?.objectId}\nVault: ${vault.name};location=${vault.location}`, 403, 'The vault firewall blocks your IP address.');
   }
   if (!kvAllowed(vault, p, op)) deny(vault, p, op, secret);
 }
@@ -97,13 +97,13 @@ const SECRET_RE = /^[0-9a-zA-Z-]{1,127}$/;
 export function setSecret(vaultName: string, name: string, value: string, opts: { principal: PrincipalRef | null; contentType?: string; expires?: string; tags?: Record<string, string> }) {
   const vault = getVault(vaultName);
   if (!SECRET_RE.test(name)) {
-    throw new ArmError('BadParameter', `The request URI contains an invalid name: ${name}. Secret names may only contain alphanumeric characters and dashes.`, 400, 'Los nombres de secreto sólo admiten letras, números y guiones (no "_" ni ".").');
+    throw new ArmError('BadParameter', `The request URI contains an invalid name: ${name}. Secret names may only contain alphanumeric characters and dashes.`, 400, 'Secret names only support letters, numbers and scripts (not "_" or ".").');
   }
   checkAccess(vault, opts.principal, 'set', name);
   const secrets = vault.data!.secrets as Record<string, any>;
   const sec = secrets[name];
   if (sec?.deleted) {
-    throw new ArmError('Conflict', `Secret ${name} is currently in a deleted but recoverable state, and its name cannot be reused; in this state, the secret can only be recovered or purged.`, 409, 'Recupera el secreto (az keyvault secret recover) o púrgalo antes de reutilizar el nombre.');
+    throw new ArmError('Conflict', `Secret ${name} is currently in a deleted but recoverable state, and its name cannot be reused; in this state, the secret can only be recovered or purged.`, 409, 'Recover the secret (az keyvault secret recover) or spray it before reusing the name.');
   }
   const version = { id: shortHash(guid(), 32), value, created: nowIso(), enabled: true, contentType: opts.contentType ?? null, expires: opts.expires ?? null, tags: opts.tags ?? {} };
   if (sec) sec.versions.push(version);
@@ -199,7 +199,7 @@ export function setAccessPolicy(vaultName: string, objectId: string, secretPerms
   authorize(principal, 'Microsoft.KeyVault/vaults/accessPolicies/write', vault.id);
   checkLocks(vault.id, 'write', s);
   if (vault.properties.enableRbacAuthorization) {
-    throw new ArmError('BadRequest', 'Cannot set policies to a vault with \'--enable-rbac-authorization\' specified', 400, 'Este almacén usa RBAC: asigna roles de Key Vault en lugar de directivas de acceso.');
+    throw new ArmError('BadRequest', 'Cannot set policies to a vault with \'--enable-rbac-authorization\' specified', 400, 'This vault uses RBAC. Assign Key Vault roles to grant access.');
   }
   const list: any[] = vault.properties.accessPolicies ?? [];
   const existing = list.find((x) => x.objectId === objectId);

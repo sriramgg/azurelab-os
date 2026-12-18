@@ -44,7 +44,7 @@ function resourceArg(ctx: AzCtx, a: Args, key = 'resource'): any {
     return r;
   }
   const r = getState().resources.find((x) => ciEq(x.name, v) && x.subscriptionId === ctx.subscriptionId && (!a.resource_group || ciEq(x.resourceGroup, a.resource_group)) && (!a.resource_type || ciEq(x.type, a.resource_type) || ciEq(x.type.split('/').pop(), a.resource_type)));
-  if (!r) throw new ArmError('ResourceNotFound', `Resource '${v}' not found. Usa el ID completo con --resource.`, 404);
+  if (!r) throw new ArmError('ResourceNotFound', `Resource '${v}' not found. Use the full ID with --resource.`, 404);
   return r;
 }
 
@@ -106,7 +106,7 @@ register({
   examples: [{ title: 'Writing operations by resource group.', cmd: `az monitor log-analytics query -w <customerId> --analytics-query "AzureActivity | where OperationNameValue endswith 'WRITE' | summarize count() by ResourceGroup" -o table` }],
   run(a, ctx) {
     const ws = getState().resources.find((r) => ciEq(r.type, T_WS) && (ciEq(r.properties.customerId, a.workspace) || ciEq(r.name, a.workspace) || ciEq(r.id, a.workspace)));
-    if (!ws) throw new ArmError('PathNotFoundError', `The requested path does not exist (workspace '${a.workspace}' not found).`, 404, 'Usa el customerId: az monitor log-analytics workspace show -g <rg> -n <nombre> --query customerId -o tsv');
+    if (!ws) throw new ArmError('PathNotFoundError', `The requested path does not exist (workspace '${a.workspace}' not found).`, 404, 'Use customerId: az monitor log-analytics workspace show -g <rg> -n <name> --query customerId -o tsv');
     authorize(ctx.principal, 'Microsoft.OperationalInsights/workspaces/read', ws.id);
     const tables = workspaceTables(ws);
     let res;
@@ -179,7 +179,7 @@ const OPS: Record<string, string> = { '>': 'GreaterThan', '>=': 'GreaterThanOrEq
 register({
   path: 'monitor action-group create',
   summary: 'Creates a group of actions (targeting alerts).',
-  args: [A.rg(), A.name('Nombre del grupo de acciones.'), { name: 'short_name', opts: ['--short-name'], help: 'Short name (max. 12).' }, { name: 'actions', opts: ['--action', '-a'], help: 'Action: email <name> <mail>. You can repeat --action.', type: 'list' }, A.tags()],
+  args: [A.rg(), A.name('Action group name.'), { name: 'short_name', opts: ['--short-name'], help: 'Short name (max. 12).' }, { name: 'actions', opts: ['--action', '-a'], help: 'Action: email <name> <mail>. You can repeat --action.', type: 'list' }, A.tags()],
   examples: [{ title: 'Group sending an e-mail.', cmd: 'az monitor action-group create -g rg-lab -n ag-ops --short-name ops --action email admin ops@contoso.com' }],
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
@@ -206,14 +206,14 @@ register({
 register({
   path: 'monitor action-group show',
   summary: 'Shows a group of actions.',
-  args: [A.rg(), A.name('Nombre.')],
+  args: [A.rg(), A.name('Name.')],
   run: (a, ctx) => flat(getRes(ctx, a, T_AG)),
 });
 
 register({
   path: 'monitor action-group delete',
   summary: 'Eliminates a group of shares.',
-  args: [A.rg(), A.name('Nombre.')],
+  args: [A.rg(), A.name('Name.')],
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_AG).id, op(ctx));
     return undefined;
@@ -223,12 +223,12 @@ register({
 register({
   path: 'monitor metrics alert create',
   summary: 'Creates a metric alert rule.',
-  args: [A.rg(), A.name('Nombre de la regla.'), { name: 'scopes', opts: ['--scopes'], help: 'IDs of the resources to be monitored.', type: 'list', required: true }, { name: 'condition', opts: ['--condition'], help: 'Condition: "avg Percentage CPU > 80" (metric aggregation threshold operator).', required: true }, { name: 'description', opts: ['--description'], help: 'Description.' }, { name: 'severity', opts: ['--severity'], help: 'Gravity 0 (critical) - 4 (detailed).', type: 'int', default: 2 }, { name: 'window_size', opts: ['--window-size'], help: 'Evaluation window (5m, 15m, 1h).', default: '5m' }, { name: 'evaluation_frequency', opts: ['--evaluation-frequency'], help: 'Frequency (1m, 5m).', default: '1m' }, { name: 'action', opts: ['--action', '-a'], help: 'Share groups (name or ID).', type: 'list' }, { name: 'auto_mitigate', opts: ['--auto-mitigate'], help: 'Solve automatically.', type: 'bool' }, { name: 'disabled', opts: ['--disabled'], help: 'Create disabled.', type: 'bool' }, A.tags()],
+  args: [A.rg(), A.name('Rule name.'), { name: 'scopes', opts: ['--scopes'], help: 'IDs of the resources to be monitored.', type: 'list', required: true }, { name: 'condition', opts: ['--condition'], help: 'Condition: "avg Percentage CPU > 80" (metric aggregation threshold operator).', required: true }, { name: 'description', opts: ['--description'], help: 'Description.' }, { name: 'severity', opts: ['--severity'], help: 'Gravity 0 (critical) - 4 (detailed).', type: 'int', default: 2 }, { name: 'window_size', opts: ['--window-size'], help: 'Evaluation window (5m, 15m, 1h).', default: '5m' }, { name: 'evaluation_frequency', opts: ['--evaluation-frequency'], help: 'Frequency (1m, 5m).', default: '1m' }, { name: 'action', opts: ['--action', '-a'], help: 'Share groups (name or ID).', type: 'list' }, { name: 'auto_mitigate', opts: ['--auto-mitigate'], help: 'Solve automatically.', type: 'bool' }, { name: 'disabled', opts: ['--disabled'], help: 'Create disabled.', type: 'bool' }, A.tags()],
   examples: [{ title: 'CPU alert high.', cmd: 'az monitor metrics alert create -g rg-lab -n cpu-alta --scopes $(az vm show -g rg-lab -n vm-web --query id -o tsv) --condition "avg Percentage CPU > 80" --window-size 5m --evaluation-frequency 1m --action ag-ops' }],
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
     const m = /^\s*(avg|average|min|minimum|max|maximum|total|sum|count)\s+(.+?)\s*(>=|<=|==|>|<|=)\s*(-?[\d.]+)\s*$/i.exec(a.condition);
-    if (!m) throw cliError(`Invalid condition '${a.condition}'. Formato: "avg Percentage CPU > 80"`);
+    if (!m) throw cliError(`Invalid condition '${a.condition}'. Format: "avg Percentage CPU > 80"`);
     const aggMap: Record<string, string> = { avg: 'Average', average: 'Average', min: 'Minimum', minimum: 'Minimum', max: 'Maximum', maximum: 'Maximum', total: 'Total', sum: 'Total', count: 'Count' };
     const toIso = (v: string) => (/^P/i.test(v) ? v.toUpperCase() : `PT${v.toUpperCase().replace(/(\d+)H/, '$1H').replace(/(\d+)M$/, '$1M')}`);
     const actions = (a.action ?? []).map((x: string) => ({ actionGroupId: x.startsWith('/') ? x : resourceId(ctx.subscriptionId, rg.name, T_AG, x) }));
@@ -248,14 +248,14 @@ register({
 register({
   path: 'monitor metrics alert show',
   summary: 'Shows an alert rule.',
-  args: [A.rg(), A.name('Nombre.')],
+  args: [A.rg(), A.name('Name.')],
   run: (a, ctx) => flat(getRes(ctx, a, T_ALERT)),
 });
 
 register({
   path: 'monitor metrics alert update',
   summary: 'Enable/disable or change an alert rule.',
-  args: [A.rg(), A.name('Nombre.'), { name: 'enabled', opts: ['--enabled'], help: 'Enabled.', type: 'bool' }, { name: 'severity', opts: ['--severity'], help: 'Gravedad.', type: 'int' }],
+  args: [A.rg(), A.name('Name.'), { name: 'enabled', opts: ['--enabled'], help: 'Enabled.', type: 'bool' }, { name: 'severity', opts: ['--severity'], help: 'Gravedad.', type: 'int' }],
   async run(a, ctx) {
     const r = getRes(ctx, a, T_ALERT);
     return flat(await putResource({ type: T_ALERT, name: r.name, tags: r.tags, properties: { ...r.properties, enabled: a.enabled ?? r.properties.enabled, severity: a.severity ?? r.properties.severity } }, r.resourceGroup, op(ctx)));
@@ -265,7 +265,7 @@ register({
 register({
   path: 'monitor metrics alert delete',
   summary: 'Removes an alert rule.',
-  args: [A.rg(), A.name('Nombre.')],
+  args: [A.rg(), A.name('Name.')],
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_ALERT).id, op(ctx));
     return undefined;
@@ -295,7 +295,7 @@ register({
 register({
   path: 'monitor diagnostic-settings create',
   summary: 'Sends the records and metrics of a resource to Log Analytics or a storage account.',
-  args: [A.name('Nombre de la configuración.'), { name: 'resource', opts: ['--resource'], help: 'ID of the resource.', required: true }, A.rg(false), { name: 'workspace', opts: ['--workspace'], help: 'ID or work area name.' }, { name: 'storage_account', opts: ['--storage-account'], help: 'ID from the storage account.' }, { name: 'logs', opts: ['--logs'], help: 'JSON with categories, e.g. \'[{"categoryGroup":"allLogs", "enabled":true}]\'.', type: 'json' }, { name: 'metrics', opts: ['--metrics'], help: 'Metric JSON, e.g. \'[{"category":"AllMetrics", "enabled":true}]\'.', type: 'json' }],
+  args: [A.name('Configuration name.'), { name: 'resource', opts: ['--resource'], help: 'ID of the resource.', required: true }, A.rg(false), { name: 'workspace', opts: ['--workspace'], help: 'ID or work area name.' }, { name: 'storage_account', opts: ['--storage-account'], help: 'ID from the storage account.' }, { name: 'logs', opts: ['--logs'], help: 'JSON with categories, e.g. \'[{"categoryGroup":"allLogs", "enabled":true}]\'.', type: 'json' }, { name: 'metrics', opts: ['--metrics'], help: 'Metric JSON, e.g. \'[{"category":"AllMetrics", "enabled":true}]\'.', type: 'json' }],
   examples: [{ title: 'Send logs from a web app to Log Analytics.', cmd: `az monitor diagnostic-settings create -n diag-app --resource <webAppId> --workspace <workspaceId> --logs '[{"category":"AppServiceHTTPLogs","enabled":true}]' --metrics '[{"category":"AllMetrics","enabled":true}]'` }],
   run(a, ctx) {
     const r = resourceArg(ctx, a);
@@ -316,7 +316,7 @@ register({
 register({
   path: 'monitor diagnostic-settings delete',
   summary: 'Removes a diagnostic configuration.',
-  args: [A.name('Nombre.'), { name: 'resource', opts: ['--resource'], help: 'ID of the resource.', required: true }, A.rg(false)],
+  args: [A.name('Name.'), { name: 'resource', opts: ['--resource'], help: 'ID of the resource.', required: true }, A.rg(false)],
   run(a, ctx) {
     deleteDiagnosticSetting(resourceArg(ctx, a).id, a.name, ctx.principal);
     return undefined;
@@ -366,7 +366,7 @@ register({
 register({
   path: 'monitor autoscale create',
   summary: 'Creates an automatic scaling configuration for a App Service plan or a VMSS.',
-  args: [A.rg(), A.name('Nombre (por defecto, el del recurso).', false), { name: 'resource', opts: ['--resource'], help: 'Name or ID of the destination resource.', required: true }, { name: 'resource_type', opts: ['--resource-type'], help: 'Type, e.g. Microsoft.Web/serverfarms.' }, { name: 'min_count', opts: ['--min-count'], help: 'Minimum instances.', type: 'int', required: true }, { name: 'max_count', opts: ['--max-count'], help: 'Maximum instances.', type: 'int', required: true }, { name: 'count', opts: ['--count'], help: 'Default instances.', type: 'int', required: true }, A.tags()],
+  args: [A.rg(), A.name('Name (by default, the name of the resource).', false), { name: 'resource', opts: ['--resource'], help: 'Name or ID of the destination resource.', required: true }, { name: 'resource_type', opts: ['--resource-type'], help: 'Type, e.g. Microsoft.Web/serverfarms.' }, { name: 'min_count', opts: ['--min-count'], help: 'Minimum instances.', type: 'int', required: true }, { name: 'max_count', opts: ['--max-count'], help: 'Maximum instances.', type: 'int', required: true }, { name: 'count', opts: ['--count'], help: 'Default instances.', type: 'int', required: true }, A.tags()],
   examples: [{ title: 'Self-scaling of a plan between 1 and 5 instances.', cmd: 'az monitor autoscale create -g rg-lab --resource asp-lab --resource-type Microsoft.Web/serverfarms --name autoscale-asp --min-count 1 --max-count 5 --count 1' }],
   async run(a, ctx) {
     const rg = requireRg(ctx, a.resource_group);
@@ -384,7 +384,7 @@ register({
   run(a, ctx) {
     const as = getRes(ctx, { ...a, name: a.autoscale_name }, T_AS);
     const m = /^\s*(.+?)\s*(>=|<=|>|<|==)\s*(-?[\d.]+)\s*(avg|min|max|total|count)?\s*(\d+[mh])?\s*$/i.exec(a.condition);
-    if (!m) throw cliError(`Invalid condition '${a.condition}'. Formato: "CpuPercentage > 70 avg 5m"`);
+    if (!m) throw cliError(`Invalid condition '${a.condition}'. Format: "CpuPercentage > 70 avg 5m"`);
     const [dir, val] = a.scale as string[];
     const aggMap: Record<string, string> = { avg: 'Average', min: 'Minimum', max: 'Maximum', total: 'Total', count: 'Count' };
     const rule = {
@@ -400,7 +400,7 @@ register({
 register({
   path: 'monitor autoscale show',
   summary: 'Displays an automatic scaling configuration.',
-  args: [A.rg(), A.name('Nombre.')],
+  args: [A.rg(), A.name('Name.')],
   run: (a, ctx) => flat(getRes(ctx, a, T_AS)),
 });
 
@@ -414,7 +414,7 @@ register({
 register({
   path: 'monitor autoscale delete',
   summary: 'Removes an automatic scaling configuration.',
-  args: [A.rg(), A.name('Nombre.')],
+  args: [A.rg(), A.name('Name.')],
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_AS).id, op(ctx));
     return undefined;

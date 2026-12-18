@@ -47,9 +47,9 @@ async function finishLogin(ctx: AzCtx, p: PrincipalRef, allowNoSub: boolean) {
   const subs = accessibleSubscriptions(p);
   if (!subs.length && !allowNoSub) {
     if (p.type === 'User') {
-      throw new ArmError('CliError', `No subscriptions found for ${p.name}.`, 1, 'Ese usuario todavía no tiene ningún rol asignado en una suscripción (o grupo de recursos). Asígnale un rol o usa --allow-no-subscriptions.');
+      throw new ArmError('CliError', `No subscriptions found for ${p.name}.`, 1, 'That user does not yet have any assigned role in a subscription (or group of resources).Assign a role or use --allow-no-subscriptions.');
     }
-    throw new ArmError('CliError', `No subscriptions found for ${p.name}.`, 1, 'La entidad de servicio no tiene ningún rol asignado. Usa "az role assignment create" o --allow-no-subscriptions.');
+    throw new ArmError('CliError', `No subscriptions found for ${p.name}.`, 1, 'The service principal has no assigned role. Use "az role assignment create" or --allow-no-subscriptions.');
   }
   ctx.sess.az.loggedIn = true;
   ctx.sess.az.principal = p;
@@ -76,15 +76,15 @@ register({
   ],
   examples: [
     { title: 'Interactive login (device code).', cmd: 'az login' },
-    { title: 'Login with user and password.', cmd: 'az login -u ana@contoso.onmicrosoft.com -p <contraseña>' },
-    { title: 'Login with a service principal.', cmd: 'az login --service-principal -u <appId> -p <secreto> --tenant <tenantId>' },
+    { title: 'Login with user and password.', cmd: 'az login -u ana@contoso.onmicrosoft.com -p <password>' },
+    { title: 'Login with a service principal.', cmd: 'az login --service-principal -u <appId> -p <secret> --tenant <tenantId>' },
   ],
   async run(a, ctx) {
     const s = getState();
     if (a.identity) {
       const vm = ctx.sess.vmId ? findResource(ctx.sess.vmId) : undefined;
       const ids = vm ? identityPrincipalIds(vm) : [];
-      if (!ids.length) throw new ArmError('CliError', 'Failed to connect to MSI. Please make sure MSI is configured correctly.\nGet Token request returned: <Response [400]>', 1, 'Sólo funciona dentro de un recurso con identidad administrada (por ejemplo, una VM con "az vm identity assign").');
+      if (!ids.length) throw new ArmError('CliError', 'Failed to connect to MSI. Please make sure MSI is configured correctly.\nGet Token request returned: <Response [400]>', 1, 'It only works within a resource with managed identity (e.g. a VM with "az vm identity assignment").');
       const sp = s.servicePrincipals.find((x) => x.id === ids[0])!;
       const subs = await finishLogin(ctx, { type: 'ServicePrincipal', objectId: sp.id, name: sp.appId, displayName: sp.displayName }, !!a.allow_no_subscriptions);
       return subs.map((x: any) => ({ ...x, user: { assignedIdentityInfo: 'MSI', name: 'systemAssignedIdentity', type: 'servicePrincipal' } }));
@@ -236,7 +236,7 @@ register({
   summary: 'Manages the configuration of Azure CLI (default values, output format...).',
   noLogin: true,
   args: [
-    { name: 'defaults', opts: ['--defaults', '-d'], help: 'Default values separated by spaces: clave=valor. Common keys: group, location, web, vm, acr. E.g.: --defaults group=rg-lab location=westeurope', type: 'kv' },
+    { name: 'defaults', opts: ['--defaults', '-d'], help: 'Default values separated by spaces: key=value. Common keys: group, location, web, vm, acr. E.g.: --defaults group=rg-lab location=westeurope', type: 'kv' },
     { name: 'list_defaults', opts: ['--list-defaults', '-l'], help: 'Lists the default values.', type: 'bool' },
     { name: 'scope', opts: ['--scope'], help: 'Scope of default values.', choices: ['global', 'local'], default: 'global' },
   ],
@@ -251,7 +251,7 @@ register({
       ctx.sess.az.persist();
       return undefined;
     }
-    ctx.io.out('Welcome to the Azure CLI! This command will guide you through logging in and setting some default values.\n\nUsa: az configure --defaults group=<grupo> location=<region>\n');
+    ctx.io.out('Welcome to the Azure CLI! This command will guide you through logging in and setting some default values.\n\nUse az configure --defaults group=<group> location=<region>\n');
     return undefined;
   },
 });
@@ -261,13 +261,13 @@ register({
   summary: 'Sets a configuration (e.g. defaults.group=rg-lab or core.output=table).',
   noLogin: true,
   positional: 'kv',
-  args: [{ name: 'kv', opts: ['--kv'], help: 'Pairs sección.clave=value', type: 'list', hidden: true }],
+  args: [{ name: 'kv', opts: ['--kv'], help: 'Pairs in section.key=value format.', type: 'list', hidden: true }],
   run(a, ctx) {
     for (const pair of a.kv ?? []) {
       const [key, ...rest] = String(pair).split('=');
       const value = rest.join('=');
       const m = /^(defaults|core)\.(\w+)$/.exec(key);
-      if (!m) throw cliError(`Configuration key not supported by the simulator: ${key} (use defaults.<clave> or core.output)`);
+      if (!m) throw cliError(`Configuration key not supported by the simulator: ${key} (use defaults.<key> or core.output)`);
       const k = m[1] === 'core' && m[2] === 'output' ? 'output' : m[2];
       if (value === '') delete ctx.sess.az.defaults[k];
       else ctx.sess.az.defaults[k] = value;
@@ -372,10 +372,10 @@ register({
       .filter((c) => words.every((w) => c.path.includes(w) || c.summary.toLowerCase().includes(w)))
       .slice(0, 8);
     if (!hits.length) {
-      ctx.io.out(`No se encontraron comandos para "${term}". Prueba con: az --help\n`);
+      ctx.io.out(`No commands found for "${term}". Try az --help\n`);
       return undefined;
     }
-    ctx.io.out(`Encontrados ${hits.length} comandos para "${term}":\n\n`);
+    ctx.io.out(`Found ${hits.length} commands for "${term}":\n\n`);
     for (const h of hits) ctx.io.out(`az ${h.path}\n    ${h.summary}\n${h.examples?.[0] ? `    Ej.: ${h.examples[0].cmd}\n` : ''}\n`);
     return undefined;
   },
@@ -398,7 +398,7 @@ register({
   noLogin: true,
   args: [],
   run(_a, ctx) {
-    ctx.io.err('El modo interactivo no está disponible en el simulador. Usa la autocompletación con Tab y "--help".\n');
+    ctx.io.err('Interactive mode is not available in the simulator. Use self-completion with Tab and "--help".\n');
     return undefined;
   },
 });
@@ -418,7 +418,7 @@ register({
     if (url.startsWith('/')) url = 'https://management.azure.com' + url;
     const m = /^https:\/\/management\.azure\.com(\/[^?]*)/.exec(url);
     if (!m) throw new ArmError('CliError', `Can't derive appropriate Azure AD resource from --url to acquire an access token. If access token is required, use --resource to specify the resource`, 1);
-    if (a.method !== 'get') throw new ArmError('CliError', 'El simulador sólo admite peticiones GET con az rest.', 1);
+    if (a.method !== 'get') throw new ArmError('CliError', 'The simulator only supports GET requests with az rest.', 1);
     const path = m[1].replace(/\/$/, '');
     if (/^\/subscriptions\/[^/]+$/i.test(path)) return subscriptionJson(path.split('/')[2], ctx.principal, true);
     if (/^\/subscriptions\/[^/]+\/resourcegroups$/i.test(path)) return { value: s.resourceGroups.filter((g) => ciEq(g.subscriptionId, path.split('/')[2])).map(rgToJson) };

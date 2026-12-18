@@ -111,6 +111,49 @@ export function createApp(opts) {
     for (const args of existing) await copyToWindows(...args);
   }
 
+  // Three fixed slots per file. Keep them inside the server volume, outside dist.
+  const snapshots = join(dataDir, 'snapshots');
+  async function slots(file) {
+    const entries = [];
+    for (let i = 0; i < 3; i++) {
+      const name = file + '.' + i;
+      const path = join(snapshots, name);
+      try {
+        const info = await stat(path);
+        entries.push({path, name, time: info.mtimeMs, bytes: info.size});
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+        entries.push({path, name, time: 0});
+      }
+    }
+    return entries.sort((a,b) => b.time - a.time);
+  }
+  async function checkpoint(file, old, force) {
+    const list = await slots(file);
+    if (!force && Date.now() - list[0].time < 900000) return;
+    await mkdir(snapshots, {recursive:true});
+    await atomic(list[2].path, old);
+  }
+  async function recovery(res, path) {
+    const points = [];
+    for (const file of Object.values(FILES)) {
+      for (const slot of await slots(file)) {
+        if (!slot.time) continue;
+        const url = '/api/backups/' + slot.name + '/' + slot.time;
+        if (path === '/api/backups') points.push({url, file, time:slot.time, bytes:slot.bytes});
+        if (path !== url) continue;
+        const text = await readText(slot.path);
+        if (text === null || (await stat(slot.path)).mtimeMs !== slot.time) break;
+        try { validate(file, text); }
+        catch { return send(res, 422, {error:'Invalid recovery point. Try an older copy.'}); }
+        return send(res, 200, text, {'cache-control':'no-store', 'content-type':'application/json',
+          'content-disposition':'attachment; filename="recovery-' + Math.floor(slot.time) + '-' + file + '"'});
+      }
+    }
+    if (path === '/api/backups') return send(res, 200, points.sort((a,b)=>b.time-a.time));
+    return send(res, 404, {error:'Recovery point unavailable. Refresh the list.'});
+  }
+
   // Compare and write in the same per-file queue so two tabs cannot both win.
   function save(file, text, expected, parsed) {
     const path = join(dataDir, file);
@@ -123,11 +166,15 @@ export function createApp(opts) {
       if (old !== text) {
         if (old !== null && opts.requireRevision) {
           const last = validate(file, old);
+          let removal;
           if (file === 'nube.json') {
             const ids = new Set([...parsed.resources, ...parsed.resourceGroups].map(r => r.id));
-            if ([...last.resources, ...last.resourceGroups].some(r => !ids.has(r.id)) || last.me.upn !== parsed.me.upn)
-              await atomic(join(dataDir, 'before-removal.json'), old);
+            removal = [...last.resources, ...last.resourceGroups].some(r => !ids.has(r.id)) || last.me.upn !== parsed.me.upn;
+            if (removal) await atomic(join(dataDir, 'before-removal.json'), old);
+          } else {
+            removal = ['steps','done','quiz'].some(k => Object.keys(last[k]).some(id => !(id in parsed[k])));
           }
+          await checkpoint(file, old, removal);
         }
         await atomic(path, text);
       }
@@ -141,6 +188,8 @@ export function createApp(opts) {
   }
 
   async function api(req, res, path, raw) {
+    if (opts.requireRevision && req.method === 'GET' && (path === '/api/backups' || path.startsWith('/api/backups/')))
+      return recovery(res, path);
     if (path === '/api/health') return send(res, 200, { status: 'ok' });
     if (path === '/api/state' && req.method === 'GET') {
       const keys = {};

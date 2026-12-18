@@ -90,7 +90,7 @@ describe('az CLI', () => {
     await ok('az webapp create -g rg-smoke -p plan-smoke -n app-smoke-777 --runtime "NODE:20-lts" -o none');
     await ok('cd ~/samples/app-node && zip -r ../app.zip . > /dev/null && cd ~');
     await ok('az webapp deploy -g rg-smoke -n app-smoke-777 --src-path ~/samples/app.zip --type zip -o none');
-    expect(await ok('curl -s https://app-smoke-777.azurewebsites.net')).toContain('Hola desde Azure Lab');
+    expect(await ok('curl -s https://app-smoke-777.azurewebsites.net')).toContain('Hello from Azure Lab');
     await ok('az webapp config appsettings set -g rg-smoke -n app-smoke-777 --settings GREETING="Hola v2" -o none');
     expect(await ok('curl -s https://app-smoke-777.azurewebsites.net')).toContain('Hola v2');
   });
@@ -116,7 +116,7 @@ describe('contenedores', () => {
     expect(await ok('az acr repository list -n acrsmoke777 -o tsv')).toContain('app-node');
     await ok('az aks create -g rg-smoke -n aks-smoke --node-count 1 --generate-ssh-keys --attach-acr acrsmoke777 -o none');
     await ok('az aks get-credentials -g rg-smoke -n aks-smoke --overwrite-existing');
-    await ok("sed -i 's/<TU_ACR>/acrsmoke777/' ~/samples/app-node/k8s/deployment.yaml");
+    await ok("sed -i 's/<YOUR_ACR>/acrsmoke777/' ~/samples/app-node/k8s/deployment.yaml");
     await ok('kubectl apply -f ~/samples/app-node/k8s/');
     for (let i = 0; i < 30; i++) {
       tickKube(getState());
@@ -125,7 +125,7 @@ describe('contenedores', () => {
     expect(await ok('kubectl get pods')).toMatch(/Running/);
     const ip = (await ok("kubectl get svc app-node -o jsonpath='{.status.loadBalancer.ingress[0].ip}'")).trim();
     expect(ip).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
-    expect(await ok(`curl -s http://${ip}`)).toContain('Hola desde Azure Lab');
+    expect(await ok(`curl -s http://${ip}`)).toContain('Hello from Azure Lab');
   });
 
   it('keeps logs and traffic in the requested namespace and rejects duplicate creation', async () => {
@@ -159,7 +159,7 @@ describe('Azure DevOps', () => {
     const url = (await ok('az repos show -r lab-smoke --query remoteUrl -o tsv')).trim();
     await ok('git config --global user.name "Estudiante" && git config --global user.email estudiante@example.com');
     await ok(`git clone ${url} repo-smoke > /dev/null 2>&1`);
-    await ok(`cd repo-smoke && sed -i "s/<NOMBRE_DE_TU_WEBAPP>/app-smoke-777/" azure-pipelines.yml && git add . && git commit -m "configurar webapp" > /dev/null && git push > /dev/null 2>&1; cd ~`);
+    await ok(`cd repo-smoke && sed -i "s/<WEB_APP_NAME>/app-smoke-777/" azure-pipelines.yml && git add . && git commit -m "configurar webapp" > /dev/null && git push > /dev/null 2>&1; cd ~`);
     await ok('az pipelines create --name ci-smoke --repository lab-smoke --branch main --yml-path /azure-pipelines.yml -o none');
     const project = getState().devops.projects.find((p) => p.name === 'lab-smoke')!;
     await waitFor(() => project.runs.length > 0 && ['succeeded', 'failed', 'canceled', 'succeededWithIssues'].includes(project.runs[0].status), 20000);
@@ -217,7 +217,7 @@ describe('seguridad, datos y gobierno', () => {
   it('docker local', async () => {
     await ok('cd ~/samples/app-node && docker build -t app-local:1 . > /dev/null; cd ~');
     await ok('docker run -d -p 8080:3000 --name web app-local:1 > /dev/null');
-    expect(await ok('curl -s localhost:8080')).toContain('Hola desde Azure Lab');
+    expect(await ok('curl -s localhost:8080')).toContain('Hello from Azure Lab');
     expect(await ok('docker ps --format "{{.Names}}"')).toContain('web');
   });
 

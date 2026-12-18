@@ -30,10 +30,10 @@ const groupTable = (r: any) => (Array.isArray(r) ? r : [r]).map((g: any) => ({ N
 register({
   path: 'group create',
   summary: 'Create a new resource group.',
-  args: [A.name('Nombre del grupo de recursos.', true, ['--resource-group', '-g']), A.location(true), A.tags(), { name: 'managed_by', opts: ['--managed-by'], help: 'ID of the resource administered by the group.' }],
+  args: [A.name('Name of resource group.', true, ['--resource-group', '-g']), A.location(true), A.tags(), { name: 'managed_by', opts: ['--managed-by'], help: 'ID of the resource administered by the group.' }],
   examples: [
     { title: 'It creates a resource group in West Europe.', cmd: 'az group create -l westeurope -n rg-lab' },
-    { title: 'With labels.', cmd: 'az group create -n rg-lab -l westeurope --tags entorno=dev propietario=ana' },
+    { title: 'With tags.', cmd: 'az group create -n rg-lab -l westeurope --tags environment=dev owner=ana' },
   ],
   table: groupTable,
   run(a, ctx) {
@@ -61,7 +61,7 @@ register({
 register({
   path: 'group show',
   summary: 'He gets a pool of resources.',
-  args: [A.name('Nombre del grupo de recursos.', true, ['--resource-group', '-g'])],
+  args: [A.name('Name of resource group.', true, ['--resource-group', '-g'])],
   table: groupTable,
   run(a, ctx) {
     const rg = requireRg(ctx, a.name);
@@ -73,7 +73,7 @@ register({
 register({
   path: 'group exists',
   summary: 'Check for a pool of resources.',
-  args: [A.name('Nombre del grupo de recursos.', true, ['--resource-group', '-g'])],
+  args: [A.name('Name of resource group.', true, ['--resource-group', '-g'])],
   run(a, ctx) {
     return !!findRg(ctx.subscriptionId, a.name);
   },
@@ -81,8 +81,8 @@ register({
 
 register({
   path: 'group delete',
-  summary: 'Removes a resource group and TODOS the resources it contains.',
-  args: [A.name('Nombre del grupo de recursos.', true, ['--resource-group', '-g']), A.yes(), A.noWait(), { name: 'force_deletion_types', opts: ['--force-deletion-types', '-f'], help: 'Types of resource whose elimination is forced.' }],
+  summary: 'Removes a resource group and all the resources it contains.',
+  args: [A.name('Name of resource group.', true, ['--resource-group', '-g']), A.yes(), A.noWait(), { name: 'force_deletion_types', opts: ['--force-deletion-types', '-f'], help: 'Types of resource whose elimination is forced.' }],
   confirm: 'Are you sure you want to perform this operation?',
   longRunning: true,
   examples: [{ title: 'Removes a group without confirmation and without waiting.', cmd: 'az group delete -n rg-lab --yes --no-wait' }],
@@ -97,10 +97,10 @@ register({
   path: 'group update',
   summary: 'Updates a resource group (labels).',
   args: [
-    A.name('Nombre del grupo de recursos.', true, ['--resource-group', '-g']),
+    A.name('Name of resource group.', true, ['--resource-group', '-g']),
     A.tags(),
-    { name: 'set', opts: ['--set'], help: 'Updates a property, e.g. --set tags.entorno=prod', type: 'list' },
-    { name: 'remove', opts: ['--remove'], help: 'Remove property, e.g. --remove tags.entorno', type: 'list' },
+    { name: 'set', opts: ['--set'], help: 'Updates to property, e.g. --set tags.environment=prod', type: 'list' },
+    { name: 'remove', opts: ['--remove'], help: 'Remove property, e.g. --remove tags.environment', type: 'list' },
   ],
   table: groupTable,
   run(a, ctx) {
@@ -109,7 +109,7 @@ register({
     if (a.tags) tags = a.tags;
     for (const s of a.set ?? []) {
       const m = /^tags\.([^=]+)=(.*)$/.exec(s) ?? /^tags=(.*)$/.exec(s);
-      if (!m) throw cliError(`Property not supported in --set: ${s}. Usa tags.<clave>=<valor>.`);
+      if (!m) throw cliError(`Property not supported in --set: ${s}. Use tags.<key>=<value>.`);
       if (m.length === 3) tags[m[1]] = m[2];
     }
     for (const r of a.remove ?? []) {
@@ -125,7 +125,7 @@ register({
   path: 'group wait',
   summary: 'Wait until the resource group meets one condition.',
   args: [
-    A.name('Nombre del grupo de recursos.', true, ['--resource-group', '-g']),
+    A.name('Name of resource group.', true, ['--resource-group', '-g']),
     { name: 'created', opts: ['--created'], help: 'Wait till it exists.', type: 'bool' },
     { name: 'deleted', opts: ['--deleted'], help: 'Wait till it\'s eliminated.', type: 'bool' },
     { name: 'exists', opts: ['--exists'], help: 'Wait till it exists.', type: 'bool' },
@@ -147,7 +147,7 @@ register({
 register({
   path: 'group export',
   summary: 'Captures a group of resources as a ARM template.',
-  args: [A.name('Nombre del grupo de recursos.', true, ['--resource-group', '-g'])],
+  args: [A.name('Name of resource group.', true, ['--resource-group', '-g'])],
   run(a, ctx) {
     const rg = requireRg(ctx, a.name);
     return exportTemplate(listResources({ rg: rg.name, subscriptionId: ctx.subscriptionId }));
@@ -234,7 +234,7 @@ register({
   path: 'resource tag',
   summary: 'Tag a resource (replace tags unless you use --is-incremental).',
   args: [...genericArgs, { ...A.tags(), required: true }, { name: 'incremental', opts: ['--is-incremental', '-i'], help: 'Add the tags without deleting the existing ones.', type: 'bool' }],
-  examples: [{ title: 'Add tags to a resource by ID.', cmd: 'az resource tag --ids <id> --tags entorno=dev -i' }],
+  examples: [{ title: 'Add tags to a resource by ID.', cmd: 'az resource tag --ids <id> --tags environment=dev -i' }],
   run(a, ctx) {
     const targets = a.ids?.length ? a.ids : [resolveGenericResource(a, ctx).id];
     let last: any;
@@ -276,7 +276,7 @@ register({
       if (ciEq(r.type, 'Microsoft.Compute/virtualMachines')) {
         const deps = [...(r.properties.networkProfile?.networkInterfaces ?? []).map((n: any) => n.id), r.properties.storageProfile?.osDisk?.managedDisk?.id].filter(Boolean);
         const missing = deps.filter((d: string) => !moving.some((m) => ciEq(m.id, d)));
-        if (missing.length) throw new ArmError('MissingMoveDependentResources', `The move resources request does not contain all the dependent resources. Please check error details for missing resource identifiers. Missing: ${missing.join(', ')}`, 400, 'Para mover una VM incluye también su interfaz de red y su disco del SO (y la IP pública/NSG si están conectados).');
+        if (missing.length) throw new ArmError('MissingMoveDependentResources', `The move resources request does not contain all the dependent resources. Please check error details for missing resource identifiers. Missing: ${missing.join(', ')}`, 400, 'To move a VM also includes its network interface and OS disk (and public IP/NSG if connected).');
       }
     }
     await sleep(800);
@@ -531,7 +531,7 @@ const deployArgs = [
   { name: 'template_file', opts: ['--template-file', '-f'], help: 'Path to template ARM (.json) or Bicep (.bicep).' },
   { name: 'template_uri', opts: ['--template-uri', '-u'], help: 'Template URI (not supported).', hidden: true },
   { name: 'template_spec', opts: ['--template-spec', '-s'], help: 'Template spec (not supported).', hidden: true },
-  { name: 'parameters', opts: ['--parameters', '-p'], help: 'Parameters: @fichero.json, fichero.bicepparam, clave=valor or JSON. Can be repeated.', type: 'list' as const },
+  { name: 'parameters', opts: ['--parameters', '-p'], help: 'Parameters: @file.json, file.bicepparam, key=value or JSON. Can be reviewed.', type: 'list' as const },
   { name: 'mode', opts: ['--mode'], help: 'Incremental (default) adds/updates; Plus fill in ELIMINA whatever is not in the template.', choices: ['Incremental', 'Complete'], default: 'Incremental' },
 ];
 

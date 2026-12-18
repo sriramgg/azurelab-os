@@ -26,25 +26,25 @@ const RULES = `## Five rules for project files
 
 \`\`\`bash
 cd ~/samples/app-node
-git init                                          # si todavía no es un repositorio
-git status --ignored                              # «Ignored files»: lo que Git no subirá
-git check-ignore -v .env node_modules             # ¿qué regla del .gitignore lo ignora?
-zip -qr ~/app.zip . -x ".env" "node_modules/*"    # paquete sin secretos ni dependencias
-unzip -l ~/app.zip                                # revisa qué viaja antes de desplegar
+git init                                          # only for a new repository
+git status --ignored                              # show ignored files
+git check-ignore -v .env node_modules             # identify the matching ignore rule
+zip -qr ~/app.zip . -x ".env" "node_modules/*"    # omit .env and dependencies
+unzip -l ~/app.zip                                # review the archive before deployment
 \`\`\`
 
 ## A professional \`.gitignore\` for Node.js
 
 \`\`\`text
-# Dependencias: se reinstalan con "npm ci" a partir de package-lock.json
+# Reinstall dependencies with npm ci using package-lock.json
 node_modules/
 
-# Configuración local y secretos: NUNCA al repositorio
+# Keep local configuration and secrets out of Git
 .env
 .env.*
 !.env.example
 
-# Registros, paquetes generados y ficheros del sistema
+# Logs, generated packages and system files
 npm-debug.log*
 *.zip
 .DS_Store

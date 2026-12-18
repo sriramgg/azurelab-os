@@ -50,7 +50,7 @@ function tokenize(src: string): Tok[] {
         }
         s += src[j++];
       }
-      if (j >= src.length) throw new KqlError(`Literal de cadena sin cerrar cerca de: ${src.slice(i, i + 20)}`);
+      if (j >= src.length) throw new KqlError(`Unclosed string near: ${src.slice(i, i + 20)}`);
       out.push({ t: 'str', v: s });
       i = j + 1;
       continue;
@@ -98,7 +98,7 @@ function tokenize(src: string): Tok[] {
       i++;
       continue;
     }
-    throw new KqlError(`Carácter inesperado '${c}' en la consulta.`);
+    throw new KqlError(`Unexpected character '${c}' in the query.`);
   }
   return out;
 }
@@ -136,7 +136,7 @@ class Parser {
   }
   expectOp(v: string) {
     const t = this.next();
-    if (!t || t.t !== 'op' || t.v !== v) throw new KqlError(`Se esperaba '${v}' y se encontró '${t?.v ?? 'fin de consulta'}'.`);
+    if (!t || t.t !== 'op' || t.v !== v) throw new KqlError(`Expected '${v}' but found '${t?.v ?? 'end of query'}'.`);
   }
   expr(): Expr {
     return this.or();
@@ -170,7 +170,7 @@ class Parser {
       this.next();
       const op = t.v.toLowerCase();
       if (op === 'matches') {
-        if (!this.isId('regex')) throw new KqlError("Se esperaba 'matches regex'.");
+        if (!this.isId('regex')) throw new KqlError("Expected 'matches regex'.");
         this.next();
         return { k: 'bin', op: 'matches', a, b: this.add() };
       }
@@ -242,7 +242,7 @@ class Parser {
   }
   primary(): Expr {
     const t = this.next();
-    if (!t) throw new KqlError('Expresión incompleta.');
+    if (!t) throw new KqlError('Incomplete expression.');
     if (t.t === 'num') return { k: 'lit', v: t.n, type: Number.isInteger(t.n) ? 'long' : 'real' };
     if (t.t === 'span') return { k: 'lit', v: t.n, type: 'timespan' };
     if (t.t === 'str') return { k: 'lit', v: t.v, type: 'string' };
@@ -260,7 +260,7 @@ class Parser {
         while (!this.isOp(')') && !this.eof()) raw += this.next().v;
         this.expectOp(')');
         const d = Date.parse(raw.replace(/(\d{4})-(\d{2})-(\d{2})(\d{2}):/, '$1-$2-$3T$4:'));
-        if (isNaN(d)) throw new KqlError(`Fecha no válida: datetime(${raw})`);
+        if (isNaN(d)) throw new KqlError(`Invalid date: datetime(${raw})`);
         return { k: 'lit', v: d, type: 'datetime' };
       }
       if (this.isOp('(')) {
@@ -273,14 +273,14 @@ class Parser {
           }
           args.push(this.expr());
           if (this.isOp(',')) this.next();
-          else if (!this.isOp(')')) throw new KqlError(`Se esperaba ',' o ')' en la llamada a ${t.v}().`);
+          else if (!this.isOp(')')) throw new KqlError(`Expected ',' or ')' in the call to ${t.v}().`);
         }
         this.expectOp(')');
         return { k: 'call', fn: low, args };
       }
       return { k: 'col', name: t.v };
     }
-    throw new KqlError(`Token inesperado '${t.v}'.`);
+    throw new KqlError(`Unexpected token '${t.v}'.`);
   }
 }
 
@@ -316,7 +316,7 @@ function evalE(e: Expr, row: Record<string, any>, types: Record<string, KType>):
       return v === undefined ? null : v;
     }
     case 'col': {
-      if (!(e.name in types)) throw new KqlError(`No se pudo resolver la expresión escalar '${e.name}'. Columnas disponibles: ${Object.keys(types).join(', ')}`);
+      if (!(e.name in types)) throw new KqlError(`Unknown column or expression '${e.name}'. Available columns: ${Object.keys(types).join(', ')}`);
       return row[e.name];
     }
     case 'un': {
@@ -390,7 +390,7 @@ function evalE(e: Expr, row: Record<string, any>, types: Record<string, KType>):
         case 'matches':
           return new RegExp(sb).test(sa);
       }
-      throw new KqlError(`Operador no soportado: ${e.op}`);
+      throw new KqlError(`Unsupported operator: ${e.op}`);
     }
     case 'call': {
       const args = e.args.map((x) => evalE(x, row, types));
@@ -455,7 +455,7 @@ function evalE(e: Expr, row: Record<string, any>, types: Record<string, KType>):
         case 'abs':
           return Math.abs(Number(args[0]));
       }
-      throw new KqlError(`Función desconocida: ${e.fn}()`);
+      throw new KqlError(`Unknown function: ${e.fn}()`);
     }
   }
 }
@@ -586,12 +586,12 @@ function aggregate(fn: string, args: Expr[], rows: Record<string, any>[], types:
     case 'take_any':
       return rows.length ? evalE(args[0], rows[0], types) : null;
   }
-  throw new KqlError(`Función de agregación desconocida: ${fn}()`);
+  throw new KqlError(`Unknown aggregation function: ${fn}()`);
 }
 
 export function runKql(query: string, getTable: (name: string) => KqlTable | undefined): KqlResult {
   const stages = splitPipes(query.trim().replace(/;\s*$/, ''));
-  if (!stages.length) throw new KqlError('La consulta está vacía.');
+  if (!stages.length) throw new KqlError('The query is empty.');
   const first = stages[0].trim();
   let columns: KqlColumn[];
   let rows: Record<string, any>[];
@@ -603,7 +603,7 @@ export function runKql(query: string, getTable: (name: string) => KqlTable | und
     rows = [];
     for (const n of names) {
       const t = getTable(n);
-      if (!t) throw new KqlError(`No se pudo resolver la tabla o expresión '${n}'.`);
+      if (!t) throw new KqlError(`Unknown table or expression '${n}'.`);
       for (const c of t.columns) if (!columns.some((x) => x.name === c.name)) columns.push(c);
       rows.push(...t.rows.map((r) => ({ ...r, Type: n })));
     }
@@ -614,13 +614,13 @@ export function runKql(query: string, getTable: (name: string) => KqlTable | und
     rows = [Object.fromEntries(assigns.map((a, i) => [columns[i].name, evalE(a.expr, {}, {})]))];
   } else {
     const t = getTable(first);
-    if (!t) throw new KqlError(`No se pudo resolver la tabla o expresión '${first}'. Comprueba el nombre de la tabla y que el recurso envía datos a esta área de trabajo.`);
+    if (!t) throw new KqlError(`Unknown table or expression '${first}'. Check the table name and confirm this resource sends data to the workspace.`);
     columns = [...t.columns];
     rows = t.rows.map((r) => ({ ...r }));
   }
   for (const stage of stages.slice(1)) {
     const m = /^([\w-]+)\s*([\s\S]*)$/.exec(stage);
-    if (!m) throw new KqlError(`Operador no válido: ${stage}`);
+    if (!m) throw new KqlError(`Invalid operator: ${stage}`);
     const op = m[1].toLowerCase();
     const rest = m[2];
     const types: Record<string, KType> = Object.fromEntries(columns.map((c) => [c.name, c.type]));
@@ -679,7 +679,7 @@ export function runKql(query: string, getTable: (name: string) => KqlTable | und
       }
       case 'order':
       case 'sort': {
-        if (!p.isId('by')) throw new KqlError(`Se esperaba '${op} by'.`);
+        if (!p.isId('by')) throw new KqlError(`Expected '${op} by'.`);
         p.next();
         const keys: { e: Expr; desc: boolean }[] = [];
         while (!p.eof()) {
@@ -705,7 +705,7 @@ export function runKql(query: string, getTable: (name: string) => KqlTable | und
       case 'top': {
         const nTok = p.next();
         const n = Number(nTok?.n ?? nTok?.v);
-        if (!p.isId('by')) throw new KqlError("Se esperaba 'top N by columna'.");
+        if (!p.isId('by')) throw new KqlError("Expected 'top N by column'.");
         p.next();
         const e = p.expr();
         let desc = true;
@@ -738,7 +738,7 @@ export function runKql(query: string, getTable: (name: string) => KqlTable | und
           by = parseAssignList(p);
         }
         for (const a of aggs) {
-          if (a.expr.k !== 'call' || !AGGS.has(a.expr.fn)) throw new KqlError(`'summarize' espera funciones de agregación (count, avg, sum, max, min, dcount...). Encontrado: ${a.name}`);
+          if (a.expr.k !== 'call' || !AGGS.has(a.expr.fn)) throw new KqlError(`'summarize' expects aggregation functions (count, avg, sum, max, min, dcount...). Found: ${a.name}`);
           if (a.name.startsWith(`${a.expr.fn}_`) && a.expr.fn === 'count' && !a.expr.args.length) a.name = 'count_';
         }
         const groups = new Map<string, { keys: any[]; rows: Record<string, any>[] }>();
@@ -780,7 +780,7 @@ export function runKql(query: string, getTable: (name: string) => KqlTable | und
         break;
       }
       default:
-        throw new KqlError(`Operador de consulta no soportado por el simulador: '${op}'. Soportados: where, project, project-away, project-rename, extend, summarize, order by, sort by, top, take, limit, count, distinct, render, search.`);
+        throw new KqlError(`Unsupported query operator in this lab: '${op}'. Supported operators: where, project, project-away, project-rename, extend, summarize, order by, sort by, top, take, limit, count, distinct, render, search.`);
     }
   }
   return { columns, rows: rows.map((r) => columns.map((c) => r[c.name] ?? null)), render };

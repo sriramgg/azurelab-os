@@ -76,7 +76,7 @@ function pullInto(ctx: CmdCtx, ref: string, quiet = false): DockerImage | null {
     }
     if (!canAct(ctx.sess, r.registry, 'pull')) {
       eprintln(ctx.io, `Error response from daemon: Head "https://${r.registry}/v2/${r.repoPath}/manifests/${r.tag}": unauthorized: authentication required, visit https://aka.ms/acr/authorization for more information.`);
-      hint(ctx.io, `Inicia sesión antes: az acr login --name ${reg.name}`);
+      hint(ctx.io, `Log in before: az acr login --name ${reg.name}`);
       return null;
     }
     const t = reg.data?.repos?.[r.repoPath]?.tags?.[r.tag];
@@ -188,7 +188,7 @@ const docker: CommandDef = {
         changed();
         // Consejo del simulador: un secreto copiado a la imagen queda en sus capas para siempre.
         const risky = riskyFiles(Object.keys(img.files)).filter((x) => x.kind === 'secreto');
-        if (risky.length && !flags.has('q')) hint(ctx.io, `La imagen contiene ${risky.map((x) => x.path).join(', ')}: cualquiera que pueda descargarla puede leerlo. Añádelo a .dockerignore y vuelve a construirla.`);
+        if (risky.length && !flags.has('q')) hint(ctx.io, `The image contains ${risky.map((x) => x.path).join(', ')}: anyone who can download it can read it. Add it to .dockerignore and build it again.`);
         return 0;
       }
       case 'images':
@@ -235,12 +235,12 @@ const docker: CommandDef = {
         const r = parseRef(ref);
         if (!img) {
           eprintln(ctx.io, `The push refers to repository [${r.registry ? r.name : 'docker.io/library/' + r.name}]\nAn image does not exist locally with the tag: ${r.name}`);
-          hint(ctx.io, `Etiqueta primero la imagen con el servidor del registro: docker tag <imagen> <registro>.azurecr.io/${r.repoPath}:${r.tag}`);
+          hint(ctx.io, `First tag image with registry server: docker tag <image> <registry>.azurecr.io/${r.repoPath}:${r.tag}`);
           return 1;
         }
         if (!r.registry || r.registry === 'docker.io') {
           eprintln(ctx.io, `The push refers to repository [docker.io/library/${r.name}]\n${shortHash(r.name, 12)}: Preparing\ndenied: requested access to the resource is denied`);
-          hint(ctx.io, 'Para subir a tu ACR, la imagen debe llamarse <registro>.azurecr.io/<repo>:<tag>.');
+          hint(ctx.io, 'To upload to your ACR, the image must be called <registry>.azurecr.io/Z<repo>:<tag>.');
           return 1;
         }
         const reg = findRegistryByLoginServer(r.registry);
@@ -254,7 +254,7 @@ const docker: CommandDef = {
         await delay(400, ctx.io);
         if (!canAct(ctx.sess, r.registry, 'push')) {
           eprintln(ctx.io, `unauthorized: authentication required, visit https://aka.ms/acr/authorization for more information.`);
-          hint(ctx.io, registryAuth(ctx.sess, r.registry).kind === 'none' ? `Inicia sesión en el registro: az acr login --name ${reg.name}` : 'La identidad con la que iniciaste sesión no tiene permiso de push (necesita AcrPush o Contributor).');
+          hint(ctx.io, registryAuth(ctx.sess, r.registry).kind === 'none' ? `Log in to register: az acr login --name ${reg.name}` : 'The identity you log in with does not have push permission (AcrPush or Contributor is required).');
           return 1;
         }
         for (const l of layers) println(ctx.io, `${l}: Pushed`);
@@ -272,7 +272,7 @@ const docker: CommandDef = {
         if (flags.has('password-stdin')) pass = (ctx.io.stdin ?? '').trim();
         if (!server.endsWith('.azurecr.io')) {
           eprintln(ctx.io, 'Error response from daemon: Get "https://registry-1.docker.io/v2/": unauthorized: incorrect username or password');
-          hint(ctx.io, 'El simulador sólo admite inicio de sesión en Azure Container Registry (*.azurecr.io).');
+          hint(ctx.io, 'The simulator only supports login to Azure Container Registry (*.azurecr.io).');
           return 1;
         }
         const reg = findRegistryByLoginServer(server);
@@ -355,11 +355,11 @@ const docker: CommandDef = {
         changed();
         if (flags.has('d') || flags.has('detach')) {
           println(ctx.io, id);
-          if (ports.length && listen && !ports.some((p) => p.container === listen)) hint(ctx.io, `La aplicación escucha en el puerto ${listen} del contenedor, pero has publicado ${ports.map((p) => p.container).join(', ')}.`);
+          if (ports.length && listen && !ports.some((p) => p.container === listen)) hint(ctx.io, `The application listens in the container port ${listen}, but you have published ${ports.map((p) => p.container).join(', ')}.`);
           return 0;
         }
         for (const l of startupLog(pkg as any)) println(ctx.io, l);
-        if (!shortLived) hint(ctx.io, 'El contenedor sigue en ejecución en primer plano; en el simulador vuelves al prompt. Usa "docker run -d" y prueba con curl localhost:<puerto>.');
+        if (!shortLived) hint(ctx.io, 'The container is running in the foreground. The simulator has returned to the prompt. Use docker run -d to run it in the background.');
         return 0;
       }
       case 'ps': {
@@ -453,7 +453,7 @@ const docker: CommandDef = {
         const cmd = rest.slice(1).join(' ');
         const img = findImage(st, c.image);
         if (/^(ba)?sh$|\/bin\/(ba)?sh$/.test(cmd)) {
-          println(ctx.io, C.dim('(El shell interactivo dentro de contenedores no está disponible en el simulador.)'));
+          println(ctx.io, C.dim('(Interactive shell inside containers is not available in the simulator.)'));
           return 0;
         }
         if (/^ls/.test(cmd)) println(ctx.io, Object.keys(img?.files ?? {}).join('\n'));
@@ -491,7 +491,7 @@ const docker: CommandDef = {
         }
         return 0;
       case 'compose':
-        eprintln(ctx.io, 'docker compose no está disponible en el simulador.');
+        eprintln(ctx.io, 'docker compose is not available in the simulator.');
         return 1;
     }
     eprintln(ctx.io, `docker: '${sub}' is not a docker command.\nSee 'docker --help'`);

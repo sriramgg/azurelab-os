@@ -119,8 +119,9 @@ export function metricsFor(type: string) {
 export function aggregateValues(values: number[], agg: string): number | null {
   if (!values.length) return null;
   switch (agg.toLowerCase()) {
-    case 'total':
     case 'count':
+      return values.length;
+    case 'total':
       return values.reduce((a, b) => a + b, 0);
     case 'maximum':
       return Math.max(...values);
@@ -171,30 +172,37 @@ export function sendEmail(to: string, subject: string, body: string) {
 }
 
 export function evaluateAlerts(s: CloudState = getState()) {
+  let updated = false;
   const rules = s.resources.filter((r) => ciEq(r.type, 'Microsoft.Insights/metricAlerts') && r.properties.enabled && r.properties.provisioningState === 'Succeeded');
   for (const rule of rules) {
     const target = s.resources.find((r) => ciEq(r.id, rule.properties.scopes?.[0]));
     if (!target) continue;
-    const c = rule.properties.criteria?.allOf?.[0];
-    if (!c) continue;
-    const v = windowAggregate(target, c.metricName, c.timeAggregation, rule.properties.windowSize, s);
-    if (v === null) continue;
-    const fire = compare(v, c.operator, c.threshold);
+    const conditions = rule.properties.criteria?.allOf;
+    if (!Array.isArray(conditions) || !conditions.length) continue;
+    const values = conditions.map(c => windowAggregate(target, c.metricName, c.timeAggregation, rule.properties.windowSize, s));
+    if (values.some(value => value === null)) continue;
+    const v = values[0]!;
+    const fire = conditions.every((c,i) => compare(values[i]!, c.operator, c.threshold));
     const state = rule.data?.lastState ?? 'Resolved';
-    const condText = `${c.timeAggregation} ${c.metricName} ${OP_SYM[c.operator] ?? c.operator} ${c.threshold} (valor actual: ${Math.round(v * 100) / 100})`;
+    const condText = conditions.map((c,i) =>
+      `${c.timeAggregation} ${c.metricName} ${OP_SYM[c.operator] ?? c.operator} ${c.threshold} (current value: ${Math.round(values[i]! * 100) / 100})`
+    ).join(' AND ');
     if (fire && state !== 'Fired') {
+      updated = true;
       rule.data = { ...(rule.data ?? {}), lastState: 'Fired', lastFired: Date.now() };
       const inst: AlertInstance = { id: guid(), ruleId: rule.id, ruleName: rule.name, severity: rule.properties.severity, targetResource: target.id, description: rule.properties.description, firedAt: nowIso(), state: 'Fired', metricValue: v, condition: condText };
       s.alerts.unshift(inst);
-      logActivity({ operationNameValue: 'Microsoft.Insights/metricAlerts/Activated/action', operationName: `Alert enabled: ${rule.name}`, status: 'Succeeded', resourceId: rule.id, subscriptionId: rule.subscriptionId, caller: 'Microsoft.Insights/alertRules', category: 'Alert', level: rule.properties.severity <= 1 ? 'Critical' : 'Warning' });
-      notify({ title: `Warning triggered (Sev${rule.properties.severity}): ${rule.name}`, message: `${target.name}: ${condText}`, level: 'warning', link: `/monitor/alerts` });
+      logActivity({ operationNameValue: 'Microsoft.Insights/metricAlerts/Activated/action', operationName: `Alert fired: ${rule.name}`, status: 'Succeeded', resourceId: rule.id, subscriptionId: rule.subscriptionId, caller: 'Microsoft.Insights/alertRules', category: 'Alert', level: rule.properties.severity <= 1 ? 'Critical' : 'Warning' });
+      notify({ title: `Alert fired (Sev${rule.properties.severity}): ${rule.name}`, message: `${target.name}: ${condText}`, level: 'warning', link: `/monitor/alerts` });
       for (const a of rule.properties.actions ?? []) {
         const ag = s.resources.find((r) => ciEq(r.id, a.actionGroupId));
-        for (const er of ag?.properties.emailReceivers ?? []) {
-          sendEmail(er.emailAddress, `Fired: Sev${rule.properties.severity} Azure Monitor Alert ${rule.name} on ${target.name}`, `Se ha activado la regla de alerta "${rule.name}".\n\nRecurso: ${target.id}\nCondición: ${condText}\nHora: ${new Date().toLocaleString('en-US')}\nGrupo de acciones: ${ag!.name}`);
+        if (!ag || ag.properties.enabled === false) continue;
+        for (const er of ag.properties.emailReceivers ?? []) {
+          sendEmail(er.emailAddress, `Fired: Sev${rule.properties.severity} Azure Monitor Alert ${rule.name} on ${target.name}`, `Alert "${rule.name}" fired.\n\nResource: ${target.id}\nCondition: ${condText}\nTime: ${new Date().toLocaleString('en-US')}\nAction group: ${ag!.name}`);
         }
       }
     } else if (!fire && state === 'Fired' && rule.properties.autoMitigate) {
+      updated = true;
       rule.data = { ...(rule.data ?? {}), lastState: 'Resolved' };
       const inst = s.alerts.find((x) => x.ruleId === rule.id && x.state === 'Fired');
       if (inst) {
@@ -204,11 +212,12 @@ export function evaluateAlerts(s: CloudState = getState()) {
       logActivity({ operationNameValue: 'Microsoft.Insights/metricAlerts/Resolved/action', operationName: `Alert resolved: ${rule.name}`, status: 'Succeeded', resourceId: rule.id, subscriptionId: rule.subscriptionId, caller: 'Microsoft.Insights/alertRules', category: 'Alert' });
       for (const a of rule.properties.actions ?? []) {
         const ag = s.resources.find((r) => ciEq(r.id, a.actionGroupId));
-        for (const er of ag?.properties.emailReceivers ?? []) sendEmail(er.emailAddress, `Resolved: Sev${rule.properties.severity} Azure Monitor Alert ${rule.name} on ${target.name}`, `La alerta "${rule.name}" se ha resuelto automáticamente.\nCondición: ${condText}`);
+        if (!ag || ag.properties.enabled === false) continue;
+        for (const er of ag.properties.emailReceivers ?? []) sendEmail(er.emailAddress, `Resolved: Sev${rule.properties.severity} Azure Monitor Alert ${rule.name} on ${target.name}`, `Alert "${rule.name}" resolved automatically.\nCondition: ${condText}`);
       }
     }
   }
-  changed();
+  if (updated) changed();
 }
 
 export function evaluateAutoscale(s: CloudState = getState()) {
@@ -241,7 +250,7 @@ export function evaluateAutoscale(s: CloudState = getState()) {
     const min = Number(prof.capacity.minimum);
     if (cap < min) {
       next = min;
-      reason = 'capacidad por debajo del mínimo';
+      reason = 'capacity below minimum';
     }
     if (next !== cap) {
       target.sku = { ...target.sku!, capacity: next };
@@ -281,7 +290,10 @@ function iso(t: number) {
 
 export function workspaceTables(ws: Resource, s: CloudState = getState()): Record<string, KqlTable> {
   const out: Record<string, KqlTable> = {};
-  const { diagIds, vms, clusters, components } = linkedResources(ws, s);
+  const { diag, diagIds, vms, clusters, components } = linkedResources(ws, s);
+  const enabled = (id: string, category: string) => diag.some(d =>
+    ciEq(d.resourceUri,id) && d.logs.some(log => log.enabled && (ciEq(log.categoryGroup,'allLogs') ||
+      ciEq(log.category,category) || (ciEq(log.categoryGroup,'audit') && category === 'AuditEvent'))));
   const now = Date.now();
   const sub = ws.subscriptionId;
 
@@ -324,8 +336,10 @@ export function workspaceTables(ws: Resource, s: CloudState = getState()): Recor
   const consoleLogs: Record<string, any>[] = [];
   for (const site of s.resources.filter((r) => (ciEq(r.type, 'Microsoft.Web/sites') || ciEq(r.type, 'Microsoft.Web/sites/slots')) && diagIds.has(r.id.toLowerCase()))) {
     for (const e of s.events.filter((x) => x.kind === 'http' && ciEq(x.resourceId, site.id))) {
+      if (!enabled(site.id, 'AppServiceHTTPLogs')) continue;
       httpLogs.push({ TimeGenerated: e.t, CsMethod: 'GET', CsUriStem: e.path ?? '/', ScStatus: e.status ?? 200, TimeTaken: e.durationMs ?? 50, CsHost: site.properties.defaultHostName, UserAgent: 'curl/8.5.0', CIp: '20.31.118.42', _ResourceId: site.id.toLowerCase() });
     }
+    if (!enabled(site.id,'AppServiceConsoleLogs')) continue;
     for (const line of site.data?.logs ?? []) {
       const ts = Date.parse(line.slice(0, 24));
       consoleLogs.push({ TimeGenerated: isNaN(ts) ? now : ts, ResultDescription: line.slice(26), Level: /error|exit|fail/i.test(line) ? 'Error' : 'Informational', Host: site.name, _ResourceId: site.id.toLowerCase() });
@@ -350,14 +364,17 @@ export function workspaceTables(ws: Resource, s: CloudState = getState()): Recor
   const blobLogs: Record<string, any>[] = [];
   for (const st of s.resources.filter((r) => ciEq(r.type, 'Microsoft.Storage/storageAccounts') && diagIds.has(r.id.toLowerCase()))) {
     for (const e of s.events.filter((x) => x.kind === 'blobOp' && ciEq(x.resourceId, st.id))) {
-      const [opName, uri] = (e.detail ?? '').split(' ');
+      const [opName, ...parts] = (e.detail ?? '').split(' ');
+      const uri = parts.join(' ');
+      const category = /^Delete/i.test(opName) ? 'StorageDelete' : /^(List|Get|Read)/i.test(opName) ? 'StorageRead' : 'StorageWrite';
+      if (!enabled(st.id,category)) continue;
       blobLogs.push({ TimeGenerated: e.t, AccountName: st.name, OperationName: opName, StatusCode: e.status ?? 200, StatusText: (e.status ?? 200) < 400 ? 'Success' : 'Error', Uri: `https://${st.name}.blob.core.windows.net/${uri ?? ''}`, AuthenticationType: 'AccountKey', RequesterUpn: e.caller ?? '', CallerIpAddress: '20.31.118.42', _ResourceId: st.id.toLowerCase() });
     }
   }
   out.StorageBlobLogs = { columns: cols({ TimeGenerated: 'datetime', AccountName: 'string', OperationName: 'string', StatusCode: 'long', StatusText: 'string', Uri: 'string', AuthenticationType: 'string', RequesterUpn: 'string', CallerIpAddress: 'string', _ResourceId: 'string' }), rows: blobLogs };
 
   const diagRows: Record<string, any>[] = [];
-  for (const kv of s.resources.filter((r) => ciEq(r.type, 'Microsoft.KeyVault/vaults') && diagIds.has(r.id.toLowerCase()))) {
+  for (const kv of s.resources.filter((r) => ciEq(r.type, 'Microsoft.KeyVault/vaults') && enabled(r.id,'AuditEvent'))) {
     for (const e of s.events.filter((x) => x.kind === 'secretGet' && ciEq(x.resourceId, kv.id))) {
       const [op, name] = (e.detail ?? 'SecretGet').split(' ');
       diagRows.push({ TimeGenerated: e.t, ResourceProvider: 'MICROSOFT.KEYVAULT', ResourceType: 'VAULTS', Category: 'AuditEvent', OperationName: op, ResultType: (e.status ?? 200) < 400 ? 'Success' : 'Forbidden', httpStatusCode_d: e.status ?? 200, id_s: `${kv.properties.vaultUri}secrets/${name ?? ''}`, identity_claim_upn_s: e.caller ?? '', CallerIPAddress: '20.31.118.42', Resource: kv.name.toUpperCase(), _ResourceId: kv.id.toLowerCase() });
@@ -374,16 +391,20 @@ export function workspaceTables(ws: Resource, s: CloudState = getState()): Recor
       podInv.push({ TimeGenerated: now, ClusterName: c.name, Namespace: p.meta.namespace, Name: p.meta.name, PodStatus: p.status === 'Running' ? 'Running' : p.status === 'Pending' || p.status === 'ContainerCreating' ? 'Pending' : 'Failed', ContainerStatusReason: ['ErrImagePull', 'ImagePullBackOff', 'CrashLoopBackOff'].includes(p.status) ? p.status : '', PodRestartCount: p.restarts, Computer: p.node ?? '', ControllerName: p.owner?.name ?? '', _ResourceId: c.id.toLowerCase() });
     }
     for (const e of s.events.filter((x) => x.kind === 'k8s' && ciEq(x.resourceId, c.id))) {
-      contLogs.push({ TimeGenerated: e.t, PodName: e.detail ?? '', PodNamespace: 'default', ContainerName: (e.detail ?? '').split('-')[0], LogMessage: `GET ${e.path ?? '/'} ${e.status}`, LogSource: 'stdout', _ResourceId: c.id.toLowerCase() });
+      const pod = k.pods.find(p => e.podUid ? p.meta.uid === e.podUid : p.meta.name === e.detail);
+      contLogs.push({ TimeGenerated: e.t, PodName: e.detail ?? '', PodNamespace: e.namespace ?? pod?.meta.namespace ?? 'unknown', ContainerName: e.container ?? pod?.containers[0]?.name ?? 'unknown', LogMessage: `GET ${e.path ?? '/'} ${e.status}`, LogSource: 'stdout', _ResourceId: c.id.toLowerCase() });
     }
-    for (const e of k.events) kevents.push({ TimeGenerated: Date.parse(e.time), ClusterName: c.name, Namespace: 'default', ObjectKind: 'Pod', Name: e.object.split('/')[1], Reason: e.reason, Message: e.message, KubeEventType: e.type, Count: e.count, _ResourceId: c.id.toLowerCase() });
+    for (const e of k.events) kevents.push({ TimeGenerated: Date.parse(e.time), ClusterName: c.name, Namespace: e.namespace ?? k.pods.find(p => 'pod/'+p.meta.name === e.object)?.meta.namespace ?? 'unknown', ObjectKind: e.object.startsWith('deployment/') ? 'Deployment' : 'Pod', Name: e.object.split('/')[1], Reason: e.reason, Message: e.message, KubeEventType: e.type, Count: e.count, _ResourceId: c.id.toLowerCase() });
   }
   out.KubePodInventory = { columns: cols({ TimeGenerated: 'datetime', ClusterName: 'string', Namespace: 'string', Name: 'string', PodStatus: 'string', ContainerStatusReason: 'string', PodRestartCount: 'long', Computer: 'string', ControllerName: 'string', _ResourceId: 'string' }), rows: podInv };
   out.ContainerLogV2 = { columns: cols({ TimeGenerated: 'datetime', PodName: 'string', PodNamespace: 'string', ContainerName: 'string', LogMessage: 'string', LogSource: 'string', _ResourceId: 'string' }), rows: contLogs };
   out.KubeEvents = { columns: cols({ TimeGenerated: 'datetime', ClusterName: 'string', Namespace: 'string', ObjectKind: 'string', Name: 'string', Reason: 'string', Message: 'string', KubeEventType: 'string', Count: 'long', _ResourceId: 'string' }), rows: kevents };
 
   const metrics: Record<string, any>[] = [];
-  for (const d of s.diagnosticSettings.filter((x) => ciEq(x.workspaceId, ws.id) && x.metrics.some((m) => m.enabled))) {
+  const metricSources = new Set<string>();
+  for (const d of diag.filter(x => x.metrics.some(m => m.enabled))) {
+    if (metricSources.has(d.resourceUri.toLowerCase())) continue;
+    metricSources.add(d.resourceUri.toLowerCase());
     const r = s.resources.find((x) => ciEq(x.id, d.resourceUri));
     if (!r) continue;
     for (const m of metricsFor(r.type)) {

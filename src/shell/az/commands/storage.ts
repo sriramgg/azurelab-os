@@ -33,7 +33,7 @@ register({
   path: 'storage account create',
   summary: 'Create a storage account.',
   args: [
-    A.name('Nombre de la cuenta: 3-24 caracteres, minúsculas y números, único en todo Azure.'),
+    A.name('Account name: 3-24 characters, lowercase and numbers, unique in all Azure.'),
     A.rg(),
     A.location(),
     A.sku('Redundancia y rendimiento.', ['Standard_LRS', 'Standard_ZRS', 'Standard_GRS', 'Standard_RAGRS', 'Standard_GZRS', 'Standard_RAGZRS', 'Premium_LRS', 'Premium_ZRS'], 'Standard_RAGRS'),
@@ -90,7 +90,7 @@ register({
 register({
   path: 'storage account show',
   summary: 'Displays a storage account.',
-  args: [A.name('Nombre de la cuenta.', false), A.rg(false), A.ids()],
+  args: [A.name('Account name.', false), A.rg(false), A.ids()],
   table: stTable,
   run(a, ctx) {
     if (!a.resource_group && a.name && !a.ids?.length) {
@@ -104,7 +104,7 @@ register({
 register({
   path: 'storage account check-name',
   summary: 'Check if an account name is available.',
-  args: [A.name('Nombre a comprobar.')],
+  args: [A.name('Name to check.')],
   run(a) {
     if (!/^[a-z0-9]{3,24}$/.test(a.name)) return { message: `${a.name} is not a valid storage account name. Storage account name must be between 3 and 24 characters in length and use numbers and lower-case letters only.`, nameAvailable: false, reason: 'AccountNameInvalid' };
     const taken = GLOBALLY_TAKEN.has(a.name) || getState().resources.some((r) => ciEq(r.type, T_ST) && ciEq(r.name, a.name));
@@ -116,7 +116,7 @@ register({
   path: 'storage account update',
   summary: 'Updates a storage account settings.',
   args: [
-    A.name('Nombre de la cuenta.', false),
+    A.name('Account name.', false),
     A.rg(false),
     A.ids(),
     { name: 'sku', opts: ['--sku'], help: 'New SKU (change from/to ZRS or Premium is not possible).' },
@@ -162,7 +162,7 @@ register({
 register({
   path: 'storage account delete',
   summary: 'Removes a storage account (and all your data).',
-  args: [A.name('Nombre de la cuenta.', false), A.rg(false), A.ids(), A.yes()],
+  args: [A.name('Account name.', false), A.rg(false), A.ids(), A.yes()],
   confirm: 'The storage account will be permanently deleted. Are you sure you want to perform this operation?',
   async run(a, ctx) {
     await deleteResource(getRes(ctx, a, T_ST).id, op(ctx));
@@ -183,7 +183,7 @@ register({
 register({
   path: 'storage account keys renew',
   summary: 'Regenerates an access key (unvalidates SAS signed with it).',
-  args: [{ name: 'account_name', opts: ['--account-name', '-n'], help: 'Account name.', required: true }, A.rg(false), { name: 'key', opts: ['--key'], help: 'Clave a regenerar.', choices: ['primary', 'secondary'], required: true }],
+  args: [{ name: 'account_name', opts: ['--account-name', '-n'], help: 'Account name.', required: true }, A.rg(false), { name: 'key', opts: ['--key'], help: 'Key to regenerate.', choices: ['primary', 'secondary'], required: true }],
   run(a, ctx) {
     return renewKey(findAccount(a.account_name), a.key, ctx.principal);
   },
@@ -283,7 +283,7 @@ function storageAuth(a: Args, ctx: AzCtx): { account: string; auth: StorageAuth 
 register({
   path: 'storage container create',
   summary: 'Creates a container in a storage account.',
-  args: [A.name('Nombre del contenedor (3-63 caracteres, minúsculas, números y guiones).'), { name: 'public_access', opts: ['--public-access'], help: 'Level of anonymous access.', choices: ['off', 'blob', 'container'], default: 'off' }, ...authArgs, { name: 'fail_on_exist', opts: ['--fail-on-exist'], help: 'It fails if it already exists.', type: 'bool' }, { name: 'metadata', opts: ['--metadata'], help: 'clave=valor Metadata.', type: 'kv' }],
+  args: [A.name('Container name (3-63 characters, lowercase, numbers and dashes).'), { name: 'public_access', opts: ['--public-access'], help: 'Level of anonymous access.', choices: ['off', 'blob', 'container'], default: 'off' }, ...authArgs, { name: 'fail_on_exist', opts: ['--fail-on-exist'], help: 'It fails if it already exists.', type: 'bool' }, { name: 'metadata', opts: ['--metadata'], help: 'key=value Metadata.', type: 'kv' }],
   examples: [{ title: 'Create a private container using your identity.', cmd: 'az storage container create -n imagenes --account-name stlab123 --auth-mode login' }],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
@@ -310,7 +310,7 @@ register({
 register({
   path: 'storage container show',
   summary: 'Show a container.',
-  args: [A.name('Nombre del contenedor.'), ...authArgs],
+  args: [A.name('Container name.'), ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     const acct = findAccount(account);
@@ -322,7 +322,7 @@ register({
 register({
   path: 'storage container exists',
   summary: 'Check for a container.',
-  args: [A.name('Nombre del contenedor.'), ...authArgs],
+  args: [A.name('Container name.'), ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     const acct = findAccount(account);
@@ -334,7 +334,7 @@ register({
 register({
   path: 'storage container delete',
   summary: 'Removes a container and all your blobs.',
-  args: [A.name('Nombre del contenedor.'), ...authArgs],
+  args: [A.name('Container name.'), ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     return deleteContainer(account, a.name, auth, ctx.principal);
@@ -344,7 +344,7 @@ register({
 register({
   path: 'storage container set-permission',
   summary: 'Change the anonymous access level of a container.',
-  args: [A.name('Nombre del contenedor.'), { name: 'public_access', opts: ['--public-access'], help: 'Access level.', choices: ['off', 'blob', 'container'], required: true }, ...authArgs],
+  args: [A.name('Container name.'), { name: 'public_access', opts: ['--public-access'], help: 'Access level.', choices: ['off', 'blob', 'container'], required: true }, ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     const c = setContainerPublicAccess(account, a.name, a.public_access, auth, ctx.principal);
@@ -355,7 +355,7 @@ register({
 register({
   path: 'storage container generate-sas',
   summary: 'It generates a SAS for a container.',
-  args: [A.name('Nombre del contenedor.'), { name: 'permissions', opts: ['--permissions'], help: 'Permisos: (r)ead (w)rite (d)elete (l)ist (a)dd (c)reate.', required: true }, { name: 'expiry', opts: ['--expiry'], help: 'Expiration UTC.', required: true }, { name: 'https_only', opts: ['--https-only'], help: 'Just HTTPS.', type: 'bool' }, ...authArgs],
+  args: [A.name('Container name.'), { name: 'permissions', opts: ['--permissions'], help: 'Permisos: (r)ead (w)rite (d)elete (l)ist (a)dd (c)reate.', required: true }, { name: 'expiry', opts: ['--expiry'], help: 'Expiration UTC.', required: true }, { name: 'https_only', opts: ['--https-only'], help: 'Just HTTPS.', type: 'bool' }, ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     const acct = findAccount(account);
@@ -436,7 +436,7 @@ register({
 register({
   path: 'storage blob show',
   summary: 'Shows the properties of a blob.',
-  args: [containerArg, A.name('Nombre del blob.'), ...authArgs],
+  args: [containerArg, A.name('blob name.'), ...authArgs],
   table: blobTable,
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
@@ -451,7 +451,7 @@ register({
 register({
   path: 'storage blob exists',
   summary: 'Check for a blob.',
-  args: [containerArg, A.name('Nombre del blob.'), ...authArgs],
+  args: [containerArg, A.name('blob name.'), ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     const acct = findAccount(account);
@@ -463,7 +463,7 @@ register({
 register({
   path: 'storage blob download',
   summary: 'Download a blob to a local file.',
-  args: [containerArg, A.name('Nombre del blob.'), { name: 'file', opts: ['--file', '-f'], help: 'Fate file.' }, { name: 'overwrite', opts: ['--overwrite'], help: 'Sobrescribe.', type: 'bool' }, ...authArgs],
+  args: [containerArg, A.name('blob name.'), { name: 'file', opts: ['--file', '-f'], help: 'Fate file.' }, { name: 'overwrite', opts: ['--overwrite'], help: 'Sobrescribe.', type: 'bool' }, ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     const b = downloadBlob(account, a.container_name, a.name, auth, ctx.principal);
@@ -500,7 +500,7 @@ register({
 register({
   path: 'storage blob delete',
   summary: 'Remove a blob.',
-  args: [containerArg, A.name('Nombre del blob.'), ...authArgs],
+  args: [containerArg, A.name('blob name.'), ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     deleteBlob(account, a.container_name, a.name, auth, ctx.principal);
@@ -525,7 +525,7 @@ register({
 register({
   path: 'storage blob set-tier',
   summary: 'Change the access level of a blob (Hot, Cool, Cold, Archive).',
-  args: [containerArg, A.name('Nombre del blob.'), { name: 'tier', opts: ['--tier'], help: 'Nivel.', required: true, choices: ['Hot', 'Cool', 'Cold', 'Archive'] }, { name: 'type', opts: ['--type', '-t'], help: 'Blob type.', default: 'block' }, ...authArgs],
+  args: [containerArg, A.name('blob name.'), { name: 'tier', opts: ['--tier'], help: 'Nivel.', required: true, choices: ['Hot', 'Cool', 'Cold', 'Archive'] }, { name: 'type', opts: ['--type', '-t'], help: 'Blob type.', default: 'block' }, ...authArgs],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
     setBlobTier(account, a.container_name, a.name, a.tier, auth, ctx.principal);
@@ -536,7 +536,7 @@ register({
 register({
   path: 'storage blob url',
   summary: 'Generate the URL from a blob.',
-  args: [containerArg, A.name('Nombre del blob.'), { name: 'account_name', opts: ['--account-name'], help: 'Count.' }, { name: 'sas_token', opts: ['--sas-token'], help: 'SAS to add.' }, { name: 'protocol', opts: ['--protocol'], help: 'Protocolo.', choices: ['http', 'https'], default: 'https' }],
+  args: [containerArg, A.name('blob name.'), { name: 'account_name', opts: ['--account-name'], help: 'Count.' }, { name: 'sas_token', opts: ['--sas-token'], help: 'SAS to add.' }, { name: 'protocol', opts: ['--protocol'], help: 'Protocol.', choices: ['http', 'https'], default: 'https' }],
   run(a, ctx) {
     const acct = a.account_name ?? ctx.sess.env.AZURE_STORAGE_ACCOUNT;
     if (!acct) throw cliError('the following arguments are required: --account-name', undefined, true);
@@ -547,7 +547,7 @@ register({
 register({
   path: 'storage blob generate-sas',
   summary: 'It generates a SAS for a blob.',
-  args: [containerArg, A.name('Nombre del blob.'), { name: 'permissions', opts: ['--permissions'], help: 'Permisos: (r)ead (w)rite (d)elete...', required: true }, { name: 'expiry', opts: ['--expiry'], help: 'Expiration UTC, e.g. 2026-12-31T23:59Z', required: true }, { name: 'full_uri', opts: ['--full-uri'], help: 'Return the complete URL with the SAS.', type: 'bool' }, { name: 'https_only', opts: ['--https-only'], help: 'Just HTTPS.', type: 'bool' }, ...authArgs],
+  args: [containerArg, A.name('blob name.'), { name: 'permissions', opts: ['--permissions'], help: 'Permisos: (r)ead (w)rite (d)elete...', required: true }, { name: 'expiry', opts: ['--expiry'], help: 'Expiration UTC, e.g. 2026-12-31T23:59Z', required: true }, { name: 'full_uri', opts: ['--full-uri'], help: 'Return the complete URL with the SAS.', type: 'bool' }, { name: 'https_only', opts: ['--https-only'], help: 'Just HTTPS.', type: 'bool' }, ...authArgs],
   examples: [{ title: 'URL read valid until end of year.', cmd: 'az storage blob generate-sas --account-name stlab123 -c docs -n informe.pdf --permissions r --expiry 2026-12-31T23:59Z --full-uri -o tsv' }],
   run(a, ctx) {
     const { account, auth } = storageAuth(a, ctx);
@@ -587,7 +587,7 @@ register({
 register({
   path: 'storage share create',
   summary: 'Creates a file sharing resource (SMB).',
-  args: [A.name('Nombre del recurso compartido.'), { name: 'quota', opts: ['--quota', '-q'], help: 'Share in GiB.', type: 'int', default: 5120 }, ...authArgs],
+  args: [A.name('File share name.'), { name: 'quota', opts: ['--quota', '-q'], help: 'Share in GiB.', type: 'int', default: 5120 }, ...authArgs],
   run(a, ctx) {
     const { account } = storageAuth(a, ctx);
     return createShare(account, a.name, a.quota, ctx.principal);
@@ -638,7 +638,7 @@ register({
 register({
   path: 'storage queue create',
   summary: 'Create a tail.',
-  args: [A.name('Nombre de la cola.'), ...authArgs],
+  args: [A.name('Queue name.'), ...authArgs],
   run(a, ctx) {
     const { account } = storageAuth(a, ctx);
     return createQueue(account, a.name, ctx.principal);

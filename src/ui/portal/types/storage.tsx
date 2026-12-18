@@ -159,7 +159,7 @@ function FileShares({ r }: { r: Resource }) {
         />
         <h3 className="section-title">Connect</h3>
         <p className="muted small">From a Linux VM is mounted by SMB 3 (port 445) with the account key:</p>
-        <CodeBlock code={`mkdir -p /mnt/${share.name}\nsudo mount -t cifs //${r.name}.file.core.windows.net/${share.name} /mnt/${share.name} \\\n  -o username=${r.name},password=<clave>,serverino,vers=3.0`} />
+        <CodeBlock code={`mkdir -p /mnt/${share.name}\nsudo mount -t cifs //${r.name}.file.core.windows.net/${share.name} /mnt/${share.name} \\\n  -o username=${r.name},password=<key>,serverino,vers=3.0`} />
       </>
     );
   }

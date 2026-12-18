@@ -43,7 +43,7 @@ export function createDiagnosticSetting(input: { name: string; resourceId: strin
     resourceUri: res?.id ?? input.resourceId,
     workspaceId: wsId,
     storageAccountId: input.storageAccountId,
-    logs: input.logs?.length ? input.logs : allowed.length ? [{ categoryGroup: 'allLogs', enabled: true }] : [],
+    logs: input.logs ?? (allowed.length ? [{ categoryGroup: 'allLogs', enabled: true }] : []),
     metrics: input.metrics ?? [{ category: 'AllMetrics', enabled: true }],
     createdAt: nowIso(),
   };
