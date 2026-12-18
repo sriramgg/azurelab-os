@@ -400,6 +400,7 @@ export interface PullRequest {
 }
 
 export interface ServiceConnection {
+  pipelineIds?: string[];
   id: string;
   name: string;
   type: 'azurerm' | 'dockerregistry' | 'kubernetes';
@@ -415,14 +416,18 @@ export interface ServiceConnection {
 }
 
 export interface DevOpsEnvironment {
+  pipelineIds?: string[];
   id: string;
   name: string;
   approvers: string[];
   requireApproval: boolean;
+  allowedBranches?: string[];
+  requireProtection?: boolean;
   deployments: { runId: string; pipelineName: string; time: string; status: string }[];
 }
 
 export interface VariableGroup {
+  pipelineIds?: string[];
   id: string;
   name: string;
   variables: Record<string, { value: string; isSecret: boolean }>;
@@ -511,6 +516,9 @@ export interface WorkItem {
 }
 
 export interface DevOpsProject {
+  pipelineSettings?: { explicitCI?: boolean; parametersOnly?: boolean };
+  lastPipelineId?: number;
+  releaseLab?: { pipelineId: string };
   id: string;
   name: string;
   description: string;

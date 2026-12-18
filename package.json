@@ -1,7 +1,7 @@
 {
   "name": "azurelab-os",
   "private": true,
-  "version": "3.0.1",
+  "version": "3.1.0",
   "type": "module",
   "description": "Local Azure training simulator with guided exercises, a simulated terminal and durable lab storage.",
   "engines": {
@@ -14,6 +14,7 @@
     "start": "node server/server.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:devops": "node qa/devops.cjs",
     "test:browser": "node qa/check.cjs",
     "verify": "npm run build && npm test"
   },

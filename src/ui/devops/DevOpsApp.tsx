@@ -1,3 +1,5 @@
+import { LabBanner, LearningLab } from './LearningLab';
+import { ProjectSettings, SettingsNav, SaveIndicator, saveSettings } from './ProjectSettings';
 import { labLabel } from '../../engine/labLabel';
 // Portal de Azure DevOps simulado.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -7,7 +9,7 @@ import { Icon, ServiceIcon } from '../components/Icons';
 import { Callout, CliBox, CodeBlock, CopyButton, DataTable, Empty, Field, Select, TextInput, Checkbox, confirmDialog, Radio, initials } from '../components/common';
 import type { DevOpsProject, DevOpsRepo, GitCommit, PipelineRun, PullRequest, RunJob, RunStage, RunStatus, ServiceConnection, WorkItem } from '../../engine/types';
 import {
-  approveStage, cancelRun, rerunFailedStages, linkWorkItems, unlinkWorkItem, branchProtected, commitFile, completePullRequest, createAcrConnection, createAzureRmConnection, createBranch, createEnvironment, createKubernetesConnection, createPipeline, createProject, createPullRequest, createRepo, createWorkItem, deleteProject, filesAt, importTemplate, org, orgUrl, prPolicyStatus, queueRun, repoUrl, TEMPLATES,
+  queueValidation, approveStage, cancelRun, rerunFailedStages, linkWorkItems, unlinkWorkItem, branchProtected, commitFile, completePullRequest, createAcrConnection, createAzureRmConnection, createBranch, createEnvironment, createKubernetesConnection, createPipeline, createProject, createPullRequest, createRepo, createWorkItem, deleteProject, filesAt, importTemplate, org, orgUrl, prPolicyStatus, queueRun, repoUrl, TEMPLATES,
 } from '../../engine/services/devops';
 import { changed, getState, portalPrincipal } from '../../engine/store';
 import { formatDate, relTime, guid } from '../../engine/util';
@@ -41,7 +43,7 @@ export function RunStatusIcon({ status, size = 16 }: { status: RunStatus | strin
   );
 }
 
-const STATUS_ES: Record<string, string> = { succeeded: 'Succeeded', failed: 'Error', canceled: 'Canceled', skipped: 'Skipped', running: 'Running', waiting: 'Waiting for approval', queued: 'Queued', notStarted: 'Not started', succeededWithIssues: 'Right with warnings' };
+const STATUS_ES: Record<string, string> = { succeeded: 'Succeeded', failed: 'Error', canceled: 'Canceled', skipped: 'Skipped', running: 'Running', waiting: 'Waiting for approval', queued: 'Queued', notStarted: 'Not started', succeededWithIssues: 'Succeeded with warnings' };
 
 function duration(a?: string, b?: string) {
   if (!a) return '';
@@ -62,6 +64,7 @@ function OrgHome() {
       <div className="muted" style={{ marginBottom: 18 }}>
         {orgUrl()}
       </div>
+      <LabBanner />
       <div className="grid2" style={{ alignItems: 'start' }}>
         <div>
           <h2 style={{ fontSize: 16, marginBottom: 10 }}>Projects</h2>
@@ -76,7 +79,7 @@ function OrgHome() {
                   </span>
                   <div style={{ minWidth: 0 }}>
                     <b>{p.name}</b>
-                    <div className="muted small">{p.description || `${p.repos.length} rests · ${p.pipelines.length} pipelines`}</div>
+                    <div className="muted small">{p.description || `${p.repos.length} repositories · ${p.pipelines.length} pipelines`}</div>
                   </div>
                 </a>
               ))}
@@ -96,15 +99,15 @@ function OrgHome() {
           </div>
           <button
             className="btn primary"
-            disabled={!name}
+            disabled={!name.trim()}
             onClick={() => {
-              if (act(() => createProject(name, desc, me()), `Project ${name} created`)) navigate(`/devops/${encodeURIComponent(name)}`);
+              if (act(() => createProject(name.trim(), desc, me()), `Project ${name} created`)) navigate(`/devops/${encodeURIComponent(name.trim())}`);
             }}
           >
             Create
           </button>
           <div style={{ marginTop: 14 }}>
-            <CliBox cmd={`az devops project create --name ${name || 'mi-proyecto'} --org ${orgUrl()}`} />
+            <CliBox cmd={`az devops project create --name ${name || 'my-project'} --org ${orgUrl()}`} />
           </div>
         </div>
       </div>
@@ -139,11 +142,12 @@ function ProjectSummary({ p }: { p: DevOpsProject }) {
           Remove Project
         </button>
       </div>
+      <div style={{ marginBottom: 18 }}><a href={pHref(p, '/learn')}><Icon name="book"/> Open learning lab</a></div>
       <div className="grid3" style={{ marginBottom: 18 }}>
         {[
           ['git', 'Repos', p.repos.length, '/repos'],
           ['pipeline', 'Pipelines', p.pipelines.length, '/pipelines'],
-          ['boards', 'Working elements', p.workItems.length, '/boards'],
+          ['boards', 'Work items', p.workItems.length, '/boards'],
         ].map(([icon, label, n, href]) => (
           <a key={label as string} className="card" href={pHref(p, href as string)} style={{ color: 'var(--text)', textDecoration: 'none' }}>
             <div className="row">
@@ -154,10 +158,10 @@ function ProjectSummary({ p }: { p: DevOpsProject }) {
           </a>
         ))}
       </div>
-      <h2 style={{ fontSize: 16, marginBottom: 10 }}>Recent executions</h2>
+      <h2 style={{ fontSize: 16, marginBottom: 10 }}>Recent runs</h2>
       <RunsTable p={p} runs={p.runs.slice(0, 8)} />
       <Callout>
-        Typical DevOps flow: the code lives in <b>Repos</b> (Git), each push fires a <b>pipeline</b> of CI that compiles and tests, publishes a <b>artifact</b> and a phase of CD deploys it in a <b>environment</b> (dev, prod) with <b>approvals</b>. The <b>Boards</b> They organize the work.
+        Track a change in <b>Boards</b>, commit it in <b>Repos</b> and use <b>Pipelines</b> to test, package and deploy it. Configure checks in <a href={pHref(p, '/settings/checks')}>Project settings</a>.
       </Callout>
     </div>
   );
@@ -184,7 +188,7 @@ function Boards({ p }: { p: DevOpsProject }) {
         <div style={{ width: 160 }}>
           <Select value={type} onChange={(v) => setType(v as any)} options={['User Story', 'Task', 'Bug', 'Epic']} />
         </div>
-        <input className="input" style={{ maxWidth: 380 }} placeholder="Title of the new work element" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && title && act(() => createWorkItem(p, type, title, me())) && setTitle('')} />
+        <input className="input" style={{ maxWidth: 380 }} placeholder="Title of the new work item" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && title && act(() => createWorkItem(p, type, title, me())) && setTitle('')} />
         <button className="btn primary" disabled={!title} onClick={() => act(() => createWorkItem(p, type, title, me())) && setTitle('')}>
           New Item
         </button>
@@ -355,7 +359,7 @@ function EmptyRepo({ p, repo }: { p: DevOpsProject; repo: DevOpsRepo }) {
         </button>
       </div>
       <h3 className="section-title">Initialize with a README</h3>
-      <button className="btn" onClick={() => act(() => commitFile(p, repo, 'main', 'README.md', `# ${repo.name}\n\nProject created in Azure Lab.\n`, 'Initial committee', me()), 'Initialized repository')}>
+      <button className="btn" onClick={() => act(() => commitFile(p, repo, 'main', 'README.md', `# ${repo.name}\n\nProject created in Azure Lab.\n`, 'Initial commit', me()), 'Initialized repository')}>
         Initialize
       </button>
     </>
@@ -427,15 +431,15 @@ function FilesView({ p, repo }: { p: DevOpsProject; repo: DevOpsRepo }) {
           </Field>
           <textarea className="textarea" rows={22} value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} />
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
-            <input className="input" placeholder={`Message from the commit (Update ${editing.path})`} value={msg} onChange={(e) => setMsg(e.target.value)} />
+            <input className="input" placeholder={`Commit message (Update ${editing.path})`} value={msg} onChange={(e) => setMsg(e.target.value)} />
             <button className="btn primary" onClick={save}>
-              Confirm (committee)
+              Commit
             </button>
             <button className="btn" onClick={() => setEditing(null)}>
               Cancel
             </button>
           </div>
-          {repo.policies && branch === repo.defaultBranch ? <div className="muted small" style={{ marginTop: 6 }}>⚠️ The branch {branch} is protected by directives: you will have to make the change in another branch and open a pull request.</div> : null}
+          {repo.policies && branch === repo.defaultBranch ? <div className="muted small" style={{ marginTop: 6 }}>⚠️ The branch {branch} is protected. Commit on a new branch and open a pull request.</div> : null}
         </div>
       ) : isFile ? (
         <div className="card" style={{ padding: 0 }}>
@@ -529,7 +533,7 @@ function BranchesView({ p, repo }: { p: DevOpsProject; repo: DevOpsRepo }) {
   return (
     <>
       <div className="row" style={{ gap: 8, marginBottom: 12 }}>
-        <input className="input" style={{ maxWidth: 240 }} placeholder="feature/mi-cambio" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="input" style={{ maxWidth: 240 }} placeholder="feature/my-change" value={name} onChange={(e) => setName(e.target.value)} />
         <span className="muted">from</span>
         <div style={{ width: 180 }}>
           <Select value={from} onChange={setFrom} options={Object.keys(repo.branches)} />
@@ -576,7 +580,7 @@ function PrWorkItems({ p, pr }: { p: DevOpsProject; pr: PullRequest }) {
   const candidates = p.workItems.filter((w) => !(pr.workItems ?? []).includes(w.id) && w.state !== 'Closed');
   return (
     <div className="card" style={{ marginBottom: 12 }}>
-      <h3>Working elements</h3>
+      <h3>Work items</h3>
       {linked.map((w) => (
         <div key={w.id} className="row small" style={{ margin: '4px 0', gap: 8 }}>
           <span style={{ width: 4, height: 16, background: WI_COLOR[w.type], borderRadius: 2 }} />
@@ -596,9 +600,9 @@ function PrWorkItems({ p, pr }: { p: DevOpsProject; pr: PullRequest }) {
       {pr.status === 'active' && candidates.length ? (
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
           <div style={{ width: 320 }}>
-            <Select value={add} onChange={setAdd} options={[{ value: '', label: 'Linking a work element...' }, ...candidates.map((w) => ({ value: String(w.id), label: `#${w.id} ${w.title}` }))]} />
+            <Select value={add} onChange={setAdd} options={[{ value: '', label: 'Linking a work item...' }, ...candidates.map((w) => ({ value: String(w.id), label: `#${w.id} ${w.title}` }))]} />
           </div>
-          <button className="btn" disabled={!add} onClick={() => act(() => linkWorkItems(p, pr, [Number(add)]), 'Linked work element') && setAdd('')}>
+          <button className="btn" disabled={!add} onClick={() => act(() => linkWorkItems(p, pr, [Number(add)]), 'Linked work item') && setAdd('')}>
             Link
           </button>
         </div>
@@ -631,7 +635,7 @@ function PrDetail({ p, repo, prId }: { p: DevOpsProject; repo: DevOpsRepo; prId:
       </div>
       {pr.description ? <div className="card" style={{ marginBottom: 12, whiteSpace: 'pre-wrap' }}>{pr.description}</div> : null}
       <div className="card" style={{ marginBottom: 12 }}>
-        <h3>Branch directives</h3>
+        <h3>Branch policies</h3>
         {repo.policies && pr.target === repo.defaultBranch ? (
           <>
             {repo.policies.minReviewers ? (
@@ -642,26 +646,27 @@ function PrDetail({ p, repo, prId }: { p: DevOpsProject; repo: DevOpsRepo; prId:
             ) : null}
             {repo.policies.buildValidationPipelineId ? (
               <div className="row small" style={{ margin: '4px 0' }}>
+                {pr.status === 'active' && <button className="btn small" disabled={pr.buildStatus==='running'} onClick={()=>act(()=>queueValidation(p,pr,me()))}>Queue validation</button>}
                 <RunStatusIcon status={run?.status ?? 'notStarted'} />
-                Compilation Validation: {run ? <a href={pHref(p, `/pipelines/runs/${run.id}`)}>{run.pipelineName} #{run.buildNumber} · {STATUS_ES[run.status]}</a> : 'not executed'}
+                Build validation: {run ? <a href={pHref(p, `/pipelines/runs/${run.id}`)}>{run.pipelineName} #{run.buildNumber} · {STATUS_ES[run.status]}</a> : 'not executed'}
               </div>
             ) : null}
             {repo.policies.requireLinkedWorkItem ? (
               <div className="row small" style={{ margin: '4px 0' }}>
                 <RunStatusIcon status={(pr.workItems ?? []).length ? 'succeeded' : 'waiting'} />
-                Linked work elements: {(pr.workItems ?? []).length ? (pr.workItems ?? []).map((id) => `#${id}`).join(', ') : 'None (mandatory)'}
+                Linked work items: {(pr.workItems ?? []).length ? (pr.workItems ?? []).map((id) => `#${id}`).join(', ') : 'None (mandatory)'}
               </div>
             ) : null}
           </>
         ) : (
-          <div className="muted small">The target branch has no directives.</div>
+          <div className="muted small">The target branch has no policies.</div>
         )}
         {!st.ok && pr.status === 'active' ? <div className="feedback small" style={{ color: 'var(--warning)', marginTop: 6 }}>{st.reasons.join(' ')}</div> : null}
       </div>
       <PrWorkItems p={p} pr={pr} />
       {pr.status === 'active' && (pr.workItems ?? []).length ? (
         <div style={{ marginBottom: 8 }}>
-          <Checkbox checked={transition} onChange={setTransition} label="Complete linked work items after combining" />
+          <Checkbox checked={transition} onChange={setTransition} label="Complete linked work items after merging" />
         </div>
       ) : null}
       {pr.status === 'active' ? (
@@ -774,7 +779,7 @@ function PrsView({ p, repo }: { p: DevOpsProject; repo: DevOpsRepo }) {
           { key: 'b', title: 'Branches', render: (x) => `${x.source} → ${x.target}` },
           { key: 'a', title: 'Created by', render: (x) => x.createdBy },
           { key: 'v', title: 'Approvals', render: (x) => x.approvals.length },
-          { key: 'bs', title: 'Compilation', render: (x) => (x.buildStatus && x.buildStatus !== 'none' ? <span className={`pill ${x.buildStatus === 'succeeded' ? 'ok' : x.buildStatus === 'failed' ? 'bad' : 'info'}`}>{x.buildStatus}</span> : '—') },
+          { key: 'bs', title: 'Build', render: (x) => (x.buildStatus && x.buildStatus !== 'none' ? <span className={`pill ${x.buildStatus === 'succeeded' ? 'ok' : x.buildStatus === 'failed' ? 'bad' : 'info'}`}>{x.buildStatus}</span> : '—') },
         ]}
         empty="There's no pull requests."
       />
@@ -788,13 +793,12 @@ function PoliciesView({ p, repo }: { p: DevOpsProject; repo: DevOpsRepo }) {
   const set = (patch: Partial<NonNullable<DevOpsRepo['policies']>>) => {
     const next = { ...pol, ...patch };
     repo.policies = next.minReviewers || next.buildValidationPipelineId || next.requireLinkedWorkItem ? next : null;
-    changed();
-    toast('Updated branch directives', 'success');
+    saveSettings();
   };
   return (
     <>
-      <h2 style={{ fontSize: 16, marginBottom: 8 }}>Directives of the branch {repo.defaultBranch}</h2>
-      <Callout>Branch directives protect the main branch: no one can push directly; changes enter by means of pull requests reviewed and validated by a pipeline.</Callout>
+      <h2 style={{ fontSize: 16, marginBottom: 8 }}>Branch policies for {repo.defaultBranch}</h2>
+      <Callout>Enable any policy below to block direct pushes to {repo.defaultBranch}. Changes must then go through a pull request.</Callout>
       <div className="card" style={{ marginBottom: 12 }}>
         <Checkbox checked={pol.minReviewers > 0} onChange={(v) => set({ minReviewers: v ? 1 : 0 })} label={<b>Require a minimum number of reviewers</b>} />
         {pol.minReviewers > 0 ? (
@@ -805,7 +809,7 @@ function PoliciesView({ p, repo }: { p: DevOpsProject; repo: DevOpsRepo }) {
         ) : null}
       </div>
       <div className="card">
-        <Checkbox checked={!!pol.buildValidationPipelineId} onChange={(v) => set({ buildValidationPipelineId: v ? p.pipelines.find((x) => x.repoId === repo.id)?.id ?? null : null })} label={<b>Compilation Validation</b>} />
+        <Checkbox checked={!!pol.buildValidationPipelineId} onChange={(v) => set({ buildValidationPipelineId: v ? p.pipelines.find((x) => x.repoId === repo.id)?.id ?? null : null })} label={<b>Build validation</b>} />
         {pol.buildValidationPipelineId ? (
           <div className="row" style={{ marginLeft: 26, gap: 8 }}>
             <span>Pipeline:</span>
@@ -817,9 +821,9 @@ function PoliciesView({ p, repo }: { p: DevOpsProject; repo: DevOpsRepo }) {
         {!p.pipelines.some((x) => x.repoId === repo.id) ? <div className="muted small" style={{ marginLeft: 26 }}>First create a pipeline for this repository.</div> : null}
       </div>
       <div className="card" style={{ marginTop: 12 }}>
-        <Checkbox checked={!!pol.requireLinkedWorkItem} onChange={(v) => set({ requireLinkedWorkItem: v })} label={<b>Check Linked Working Items</b>} />
+        <Checkbox checked={!!pol.requireLinkedWorkItem} onChange={(v) => set({ requireLinkedWorkItem: v })} label={<b>Check for linked work items</b>} />
         <div className="muted small" style={{ marginLeft: 26 }}>
-          Each pull request must be linked to a history, task or error of Boards: so every change in production is traceable up to its requirement.
+          Link each pull request to a Boards work item so that reviewers can trace a change back to its requirement.
         </div>
       </div>
       <div style={{ marginTop: 14 }}>
@@ -862,18 +866,18 @@ function RunsTable({ p, runs }: { p: DevOpsProject; runs: PipelineRun[] }) {
       onRowClick={(r) => navigate(pHref(p, `/pipelines/runs/${r.id}`).slice(1))}
       columns={[
         { key: 's', title: '', width: 30, render: (r) => <RunStatusIcon status={r.status} /> },
-        { key: 'd', title: 'Description', render: (r) => <div><b>#{r.buildNumber} · {r.commitMessage.split('\n')[0]}</b><div className="muted small">{r.reason === 'individualCI' ? 'Unchained by CI' : r.reason === 'pullRequest' ? 'Validation of PR' : 'Manual'} · {r.requestedBy}</div></div> },
+        { key: 'd', title: 'Description', render: (r) => <div><b>#{r.buildNumber} · {r.commitMessage.split('\n')[0]}</b><div className="muted small">{r.reason === 'individualCI' ? 'Triggered by CI' : r.reason === 'pullRequest' ? 'Pull request validation' : 'Manual'} · {r.requestedBy}</div></div> },
         { key: 'p', title: 'Pipeline', render: (r) => r.pipelineName },
         { key: 'b', title: 'Branch', render: (r) => <span className="row" style={{ gap: 4 }}><Icon name="branch" size={12} />{r.sourceBranch.replace('refs/heads/', '')}</span> },
         { key: 't', title: 'When', render: (r) => relTime(r.queuedAt) },
         { key: 'du', title: 'Duration', render: (r) => duration(r.startedAt, r.finishedAt) },
       ]}
-      empty="There are no executions."
+      empty="No runs yet."
     />
   );
 }
 
-const STARTER_YAML = `# Initial Pipeline: runs with each push a main
+const STARTER_YAML = `# Starter pipeline for pushes to main
 trigger:
 - main
 
@@ -881,16 +885,16 @@ pool:
   vmImage: ubuntu-latest
 
 steps:
-- Script: Hi, world!
-  displayName: 'Run a script from a line'
+- script: echo "Hello, world!"
+  displayName: 'Run a one-line script'
 
 - script: |
-    echo Añade otras tareas para compilar, probar y desplegar tu proyecto.
-    echo Consulta https://aka.ms/yaml
+    echo Add tasks to build, test and deploy your project.
+    echo See https://aka.ms/yaml
   displayName: 'Run a multiline script'
 `;
 
-const NODE_YAML = `# Compile and test an app Node.js
+const NODE_YAML = `# Build and test a Node.js app
 trigger:
 - main
 
@@ -901,7 +905,7 @@ steps:
 - task: NodeTool@0
   inputs:
     versionSpec: '20.x'
-  displayName: 'Instalar Node.js'
+  displayName: 'Install Node.js'
 
 - script: |
     npm install
@@ -918,6 +922,12 @@ function NewPipeline({ p }: { p: DevOpsProject }) {
   const [mode, setMode] = useState<'existing' | 'starter' | 'node'>(ymls.length ? 'existing' : 'starter');
   const [path, setPath] = useState(ymls[0] ?? 'azure-pipelines.yml');
   const [yaml, setYaml] = useState('');
+  let target = 'azure-pipelines.yml';
+  if (mode === 'existing') target = path;
+  else if (repo) {
+    const tree = filesAt(repo, repo.defaultBranch);
+    for (let i = 2; Object.hasOwn(tree, target); i++) target = 'azure-pipelines-' + i + '.yml';
+  }
   const [name, setName] = useState(`${repoName}-ci`);
   useEffect(() => {
     if (!repo) return;
@@ -926,16 +936,18 @@ function NewPipeline({ p }: { p: DevOpsProject }) {
   }, [mode, path, repoName]);
   const save = (run: boolean) => {
     if (!repo) return;
+    let runId = '';
     const ok = act(() => {
       const tree = filesAt(repo, repo.defaultBranch);
-      const target = mode === 'existing' ? path : 'azure-pipelines.yml';
+      if (!name.trim() || p.pipelines.some(pl=>pl.name.toLowerCase()===name.trim().toLowerCase())) throw new Error('Choose a unique pipeline name.');
+      if (tree[target] !== yaml) compilePipeline(p, repo.name, repo.defaultBranch, target, {text:yaml});
       if (tree[target] !== yaml) commitFile(p, repo, repo.defaultBranch, target, yaml, 'Configure Azure Pipelines', me());
-      const pl = createPipeline(p, name, repo, target, repo.defaultBranch);
-      if (run) queueRun(p, pl, repo.defaultBranch, 'manual', me());
+      const pl = createPipeline(p, name.trim(), repo, target, repo.defaultBranch);
+      if (run) runId = queueRun(p, pl, repo.defaultBranch, 'manual', me()).id;
     }, run ? 'Pipeline created and running' : 'Pipeline created');
     if (ok) {
       closePane();
-      navigate(pHref(p, '/pipelines').slice(1));
+      navigate(pHref(p, runId ? '/pipelines/runs/'+runId : '/pipelines'));
     }
   };
   return (
@@ -967,7 +979,12 @@ function NewPipeline({ p }: { p: DevOpsProject }) {
           <>
             <h3>Select a repository</h3>
             {p.repos.map((r) => (
-              <div key={r.id} className="file-row" style={{ background: r.name === repoName ? 'var(--selected)' : undefined }} onClick={() => { setRepoName(r.name); setName(`${r.name}-ci`); setStep(3); }}>
+              <div key={r.id} className="file-row" style={{ background: r.name === repoName ? 'var(--selected)' : undefined }} onClick={() => { const first = Object.keys(filesAt(r, r.defaultBranch)).find(f=>/\.ya?ml$/.test(f) && !f.includes('k8s/'));
+                setPath(first ?? 'azure-pipelines.yml');
+                setMode(first ? 'existing' : 'starter');
+                setRepoName(r.name);
+                setName(`${r.name}-ci`);
+                setStep(3); }}>
                 <Icon name="git" /> {r.name} {Object.keys(r.branches).length ? '' : <span className="muted small">(empty)</span>}
               </div>
             ))}
@@ -980,8 +997,8 @@ function NewPipeline({ p }: { p: DevOpsProject }) {
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'existing', label: 'Existing Azure Pipelines YAML file', help: ymls.length ? `Encontrados: ${ymls.join(', ')}` : 'There are no .yml files in the main branch.' },
-                { value: 'starter', label: 'Initial Pipeline', help: 'A minimum example to begin with.' },
+                { value: 'existing', label: 'Existing Azure Pipelines YAML file', help: ymls.length ? `Found ${ymls.join(', ')}` : 'There are no .yml files in the main branch.' },
+                { value: 'starter', label: 'Starter pipeline', help: 'A minimum example to begin with.' },
                 { value: 'node', label: 'Node.js', help: 'Install Node, run npm install and npm test.' },
               ]}
             />
@@ -999,7 +1016,7 @@ function NewPipeline({ p }: { p: DevOpsProject }) {
             <Field stack label="Pipeline name">
               <TextInput value={name} onChange={setName} />
             </Field>
-            <Field stack label={`Check the YAML (${mode === 'existing' ? path : 'azure-pipelines.yml'})`}>
+            <Field stack label={`Review YAML (${target})`}>
               <textarea className="textarea" rows={20} value={yaml} onChange={(e) => setYaml(e.target.value)} />
             </Field>
           </>
@@ -1008,7 +1025,7 @@ function NewPipeline({ p }: { p: DevOpsProject }) {
       {step === 4 ? (
         <div className="pane-foot">
           <button className="btn primary" onClick={() => save(true)}>
-            Save and Run
+            Save and run
           </button>
           <button className="btn" onClick={() => save(false)}>
             Save
@@ -1059,7 +1076,7 @@ function RunPipelinePane({ p, plId, initial }: { p: DevOpsProject; plId: string;
   const fromRun = Object.fromEntries(Object.entries(initial?.variables ?? {}).filter(([k]) => k.startsWith('parameters.')).map(([k, v]) => [k.slice(11), v]));
   const [params, setParams] = useState<Record<string, string>>({ ...paramDefaults(defs), ...fromRun });
   const [vars, setVars] = useState(
-    Object.entries(initial?.variables ?? {})
+    Object.entries(p.pipelineSettings?.parametersOnly ? {} : initial?.variables ?? {})
       .filter(([k]) => !k.startsWith('parameters.'))
       .map(([k, v]) => `${k}=${v}`)
       .join('\n'),
@@ -1073,9 +1090,9 @@ function RunPipelinePane({ p, plId, initial }: { p: DevOpsProject; plId: string;
           <Select value={branch} onChange={setBranch} options={Object.keys(repo.branches)} />
         </Field>
         <RuntimeParams defs={defs} values={params} onChange={setParams} />
-        <Field stack label="Variables (nombre=valor, one per line)">
+        {p.pipelineSettings?.parametersOnly ? <Callout>Project settings only allow YAML parameters at queue time.</Callout> : <Field stack label="Variables (name=value, one per line)">
           <textarea className="textarea" rows={3} value={vars} onChange={(e) => setVars(e.target.value)} />
-        </Field>
+        </Field>}
         <CliBox cmd={cli} />
       </div>
       <div className="pane-foot">
@@ -1109,8 +1126,8 @@ function PipelinesList({ p }: { p: DevOpsProject }) {
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 style={{ fontSize: 20 }}>Pipelines</h1>
         <span className="spacer" />
-        <button className="btn primary" onClick={() => openPane({ title: 'New channelling', width: 680, render: () => <NewPipeline p={p} /> })}>
-          New channelling
+        <button className="btn primary" onClick={() => openPane({ title: 'New pipeline', width: 680, render: () => <NewPipeline p={p} /> })}>
+          New pipeline
         </button>
       </div>
       <div className="tabs">
@@ -1130,7 +1147,7 @@ function PipelinesList({ p }: { p: DevOpsProject }) {
             { key: 'n', title: 'Pipeline', render: (x) => <b>{x.name}</b> },
             { key: 'y', title: 'YAML', render: (x) => <span className="mono small">/{x.yamlPath}</span> },
             { key: 'r', title: 'Repository', render: (x) => p.repos.find((r) => r.id === x.repoId)?.name },
-            { key: 'l', title: 'Last execution', render: (x) => { const r = p.runs.find((y) => y.pipelineId === x.id); return r ? <a className="row" style={{ gap: 6 }} onClick={(e) => { e.stopPropagation(); navigate(pHref(p, `/pipelines/runs/${r.id}`).slice(1)); }}><RunStatusIcon status={r.status} />#{r.buildNumber} · {relTime(r.queuedAt)}</a> : '—'; } },
+            { key: 'l', title: 'Latest run', render: (x) => { const r = p.runs.find((y) => y.pipelineId === x.id); return r ? <a className="row" style={{ gap: 6 }} onClick={(e) => { e.stopPropagation(); navigate(pHref(p, `/pipelines/runs/${r.id}`).slice(1)); }}><RunStatusIcon status={r.status} />#{r.buildNumber} · {relTime(r.queuedAt)}</a> : '—'; } },
             {
               key: 'x',
               title: '',
@@ -1147,10 +1164,10 @@ function PipelinesList({ p }: { p: DevOpsProject }) {
             },
           ]}
           empty={
-            <Empty title="Create your first channeling">
+            <Empty title="Create your first pipeline">
               <p>Automate the compilation, testing and deployment of your code.</p>
-              <button className="btn primary" onClick={() => openPane({ title: 'New channelling', width: 680, render: () => <NewPipeline p={p} /> })}>
-                Create channeling
+              <button className="btn primary" onClick={() => openPane({ title: 'New pipeline', width: 680, render: () => <NewPipeline p={p} /> })}>
+                Create pipeline
               </button>
             </Empty>
           }
@@ -1163,13 +1180,13 @@ function PipelinesList({ p }: { p: DevOpsProject }) {
 // ---------------------------------------------------------------- editor de pipelines
 
 const SNIPPETS: { label: string; text: string }[] = [
-  { label: 'Bash Script', text: "- script: |\n    echo \"Hola desde $(Build.BuildNumber)\"\n  displayName: 'Ejecutar script'" },
+  { label: 'Bash Script', text: "- script: |\n    echo \"Hello from $(Build.BuildNumber)\"\n  displayName: 'Run script'" },
   { label: 'Azure CLI (AzureCLI@2)', text: "- task: AzureCLI@2\n  displayName: 'Azure CLI'\n  inputs:\n    azureSubscription: 'sc-azure-lab'\n    scriptType: bash\n    scriptLocation: inlineScript\n    inlineScript: |\n      az group list -o table" },
-  { label: 'Desplegar web app (AzureWebApp@1)', text: "- task: AzureWebApp@1\n  displayName: 'Desplegar en App Service'\n  inputs:\n    azureSubscription: 'sc-azure-lab'\n    appType: webAppLinux\n    appName: '<NOMBRE_DE_TU_WEBAPP>'\n    package: '$(Pipeline.Workspace)/drop/*.zip'" },
-  { label: 'Publish an artifact', text: "- publish: $(Build.ArtifactStagingDirectory)\n  artifact: drop\n  displayName: 'Publicar artefacto'" },
-  { label: 'Docker: compile and insert (Docker@2)', text: "- task: Docker@2\n  displayName: 'Compilar e insertar la imagen'\n  inputs:\n    containerRegistry: 'sc-acr'\n    repository: 'app'\n    command: buildAndPush\n    tags: |\n      $(Build.BuildId)" },
+  { label: 'Deploy web app (AzureWebApp@1)', text: "- task: AzureWebApp@1\n  displayName: 'Deploy to App Service'\n  inputs:\n    azureSubscription: 'sc-azure-lab'\n    appType: webAppLinux\n    appName: '<WEB_APP_NAME>'\n    package: '$(Pipeline.Workspace)/drop/*.zip'" },
+  { label: 'Publish an artifact', text: "- publish: $(Build.ArtifactStagingDirectory)\n  artifact: drop\n  displayName: 'Publish artifact'" },
+  { label: 'Docker build and push (Docker@2)', text: "- task: Docker@2\n  displayName: 'Build and push image'\n  inputs:\n    containerRegistry: 'sc-acr'\n    repository: 'app'\n    command: buildAndPush\n    tags: |\n      $(Build.BuildId)" },
   { label: 'Use a step template', text: "- template: templates/build.yml\n  parameters:\n    nodeVersion: '20.x'" },
-  { label: 'Conditional step (${{ if }})', text: "- ${{ if eq(parameters.entorno, 'prod') }}:\n  - script: echo \"Sólo en producción\"" },
+  { label: 'Conditional step (${{ if }})', text: "- ${{ if eq(parameters.environment, 'prod') }}:\n  - script: echo \"Production only\"" },
 ];
 
 function PipelineEditor({ p, plId }: { p: DevOpsProject; plId: string }) {
@@ -1249,7 +1266,7 @@ function PipelineEditor({ p, plId }: { p: DevOpsProject; plId: string }) {
         <button className="btn" onClick={validate}>
           Validate
         </button>
-        <button className="btn primary" disabled={!dirty} onClick={() => setSaving(true)}>
+        <button className="btn primary" disabled={!dirty} onClick={() => { setMode(protectedBranch ? 'pr' : 'direct'); setSaving(true); }}>
           Save
         </button>
         <button className="btn" onClick={() => openPane({ title: `Run ${pl.name}`, render: () => <RunPipelinePane p={p} plId={pl.id} initial={{ branch }} /> })}>
@@ -1268,8 +1285,8 @@ function PipelineEditor({ p, plId }: { p: DevOpsProject; plId: string }) {
                 value={mode}
                 onChange={setMode}
                 options={[
-                  { value: 'pr', label: 'Create a new branch for this commit and start a pull request', help: `The branch ${branch} it has directives: it does not accept direct commitments.` },
-                  { value: 'direct', label: `Confirm directly in the branch ${branch}`, help: 'It will fail by branch directives (TF402455).' },
+                  { value: 'pr', label: 'Create a new branch for this commit and start a pull request', help: `Branch ${branch} requires a pull request.` },
+                  { value: 'direct', label: `Commit directly to ${branch}`, help: 'Branch policies will block a direct push (TF402455).' },
                 ]}
               />
               {mode === 'pr' ? (
@@ -1285,7 +1302,7 @@ function PipelineEditor({ p, plId }: { p: DevOpsProject; plId: string }) {
           )}
           <div className="btn-row">
             <button className="btn primary" onClick={save}>
-              {protectedBranch && mode === 'pr' ? 'Create pull request' : 'Confirm (committee)'}
+              {protectedBranch && mode === 'pr' ? 'Create pull request' : 'Commit'}
             </button>
             <button className="btn" onClick={() => setSaving(false)}>
               Cancel
@@ -1412,7 +1429,7 @@ function RunDetail({ p, runId }: { p: DevOpsProject; runId: string }) {
   if (!run) return <div className="ado-body"><Empty title="Execution not found" /></div>;
   const jobs = run.stages.flatMap((s) => s.jobs.map((j) => ({ s, j })));
   const curJob = jobs.find((x) => x.j.id === jobSel)?.j ?? jobs.find((x) => x.j.status === 'running')?.j ?? jobs.find((x) => x.j.status === 'failed')?.j ?? jobs[jobs.length - 1]?.j;
-  const pending = run.stages.filter((s) => s.approval?.status === 'pending');
+  const pending = run.stages.filter((s) => run.status === 'waiting' && s.approval?.status === 'pending');
   const active = !['succeeded', 'failed', 'canceled', 'succeededWithIssues'].includes(run.status);
   const pl = p.pipelines.find((x) => x.id === run.pipelineId);
   return (
@@ -1436,8 +1453,8 @@ function RunDetail({ p, runId }: { p: DevOpsProject; runId: string }) {
               Edit Pipeline
             </a>
             {(run.status === 'failed' || run.status === 'canceled') && run.stages.some((s) => ['failed', 'canceled', 'skipped'].includes(s.status)) ? (
-              <button className="btn" title="Repeat only the failed phases; the correct ones and their artifacts are preserved" onClick={() => act(() => rerunFailedStages(p, run.id), 'Repeating the phases with errors')}>
-                Re-run phases with errors
+              <button className="btn" title="Retry failed stages and keep successful stages and their artifacts" onClick={() => act(() => rerunFailedStages(p, run.id), 'Rerunning failed stages')}>
+                Rerun failed stages
               </button>
             ) : null}
             <button className="btn" title="Same branch, variables and parameters" onClick={() => { let id = ''; if (act(() => (id = queueRun(p, pl, run.sourceBranch.replace('refs/heads/', ''), 'manual', me(), run.variables).id))) navigate(pHref(p, `/pipelines/runs/${id}`).slice(1)); }}>
@@ -1447,15 +1464,15 @@ function RunDetail({ p, runId }: { p: DevOpsProject; runId: string }) {
         ) : null}
       </div>
       <div className="muted small" style={{ marginBottom: 14 }}>
-        {STATUS_ES[run.status]} · {run.reason === 'individualCI' ? 'Unchained by CI' : run.reason === 'pullRequest' ? 'Validation of PR' : 'Manual execution'} by {run.requestedBy} · branch {run.sourceBranch.replace('refs/heads/', '')} · commit <span className="mono">{run.sourceVersion.slice(0, 8)}</span> · {formatDate(run.queuedAt)} · duration {duration(run.startedAt, run.finishedAt)}{run.attempt ? ` · attempt ${run.attempt}` : ''}
+        {STATUS_ES[run.status]} · {run.reason === 'individualCI' ? 'Triggered by CI' : run.reason === 'pullRequest' ? 'Pull request validation' : 'Manual run'} by {run.requestedBy} · branch {run.sourceBranch.replace('refs/heads/', '')} · commit <span className="mono">{run.sourceVersion.slice(0, 8)}</span> · {formatDate(run.queuedAt)} · duration {duration(run.startedAt, run.finishedAt)}{run.attempt ? ` · attempt ${run.attempt}` : ''}
       </div>
       {run.error ? (
-        <Callout kind="bad" title="Implementation could not be completed">
+        <Callout kind="bad" title="Pipeline run failed">
           <div style={{ whiteSpace: 'pre-wrap' }}>{run.error}</div>
         </Callout>
       ) : null}
       {pending.map((st) => (
-        <Callout key={st.id} kind="warn" title={`The phase "${st.displayName}" waits for approval to deploy in the environment "${st.approval!.environment}"`}>
+        <Callout key={st.id} kind="warn" title={`Stage "${st.displayName}" needs approval to deploy to "${st.approval!.environment}"`}>
           <div className="btn-row" style={{ marginTop: 8 }}>
             <button className="btn primary" onClick={() => act(() => approveStage(p, run.id, st.id, true, me()), 'Approved')}>
               Approve
@@ -1473,7 +1490,7 @@ function RunDetail({ p, runId }: { p: DevOpsProject; runId: string }) {
       </div>
       {Object.keys(run.artifacts).length ? (
         <div className="card" style={{ marginBottom: 14 }}>
-          <h3>Articles published</h3>
+          <h3>Published artifacts</h3>
           {Object.entries(run.artifacts).map(([n, files]) => (
             <div key={n} className="small">
               📦 <b>{n}</b> · {Object.keys(files).length} files ({Object.keys(files).slice(0, 4).join(', ')}
@@ -1498,7 +1515,7 @@ function RunDetail({ p, runId }: { p: DevOpsProject; runId: string }) {
             Logs
           </button>
           <button className={tab === 'yaml' ? 'active' : ''} onClick={() => setTab('yaml')}>
-            Full YAML{run.templates ? ` (${Object.keys(run.templates).length} ${Object.keys(run.templates).length === 1 ? 'plantilla' : 'plantillas'})` : ''}
+            Full YAML{run.templates ? ` (${Object.keys(run.templates).length} ${Object.keys(run.templates).length === 1 ? 'template' : 'templates'})` : ''}
           </button>
         </div>
       ) : null}
@@ -1524,7 +1541,7 @@ function RunDetail({ p, runId }: { p: DevOpsProject; runId: string }) {
       ) : curJob ? (
         <LogViewer key={curJob.id} job={curJob} />
       ) : !run.error ? (
-        <div className="muted">Preparing the execution...</div>
+        <div className="muted">Preparing the run…</div>
       ) : null}
     </div>
   );
@@ -1559,10 +1576,10 @@ function Environments({ p }: { p: DevOpsProject }) {
   return (
     <div className="ado-body">
       <h1 style={{ fontSize: 20, marginBottom: 12 }}>Environments</h1>
-      <Callout>An environment (dev, test, prod) is the destination of a <i>deployment job</i>You can demand <b>approvals</b> before deploying on it and seeing the deployment history. They are automatically created the first time a pipeline uses them.</Callout>
+      <Callout>An environment is the target of a deployment job. Create it before the first run to configure checks. Otherwise the simulator creates it without restrictions.</Callout>
       <div className="row" style={{ gap: 8, marginBottom: 12 }}>
         <input className="input" style={{ maxWidth: 240 }} placeholder="Name (e.g. prod)" value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn primary" disabled={!name} onClick={() => act(() => createEnvironment(p, name, false, []), `Environment ${name} created`) && setName('')}>
+        <button className="btn primary" disabled={!name.trim() || p.environments.some(e => e.name.toLowerCase() === name.trim().toLowerCase())} onClick={() => act(() => createEnvironment(p, name.trim(), false, []), `Environment ${name} created`) && setName('')}>
           Create Environment
         </button>
       </div>
@@ -1572,16 +1589,18 @@ function Environments({ p }: { p: DevOpsProject }) {
             <Icon name="env" style={{ color: 'var(--accent)' }} />
             <h3 style={{ margin: 0 }}>{e.name}</h3>
             <span className="spacer" />
+            <a href={pHref(p, '/settings/checks?id=' + e.id)}>Approvals and checks</a>
             <Checkbox
               checked={e.requireApproval}
               onChange={(v) => {
                 createEnvironment(p, e.name, v, v ? [me()] : []);
-                toast(v ? `Approval required for ${e.name} (aprobador: ${me()})` : `Disabling approvals ${e.name}`, 'success');
+                toast(v ? `Approval required for ${e.name} (approver: ${me()})` : `Disabling approvals ${e.name}`, 'success');
               }}
               label="Require approval before deployment"
             />
           </div>
-          {e.requireApproval ? <div className="muted small">Aprobadores: {e.approvers.join(', ')}</div> : null}
+          {e.allowedBranches && <div className="muted small">Branch control · {e.allowedBranches.join(', ')}{e.requireProtection && ' · Protection required'}</div>}
+          {e.requireApproval ? <div className="muted small">Approvers: {e.approvers.join(', ')}</div> : null}
           <div style={{ marginTop: 8 }}>
             {e.deployments.length ? (
               e.deployments.slice(0, 6).map((d, i) => (
@@ -1611,20 +1630,20 @@ function Library({ p }: { p: DevOpsProject }) {
   return (
     <div className="ado-body">
       <h1 style={{ fontSize: 20, marginBottom: 12 }}>Library · Groups of variables</h1>
-      <Callout>The groups of variables share values between pipelines (<code>variables: - group: nombre</code>). The secret variables are masked (***) in the records and are not exposed as environment variables unless maps with <code>env:</code>.</Callout>
+      <Callout>Reference a variable group in YAML with <code>variables: [&#123; group: web-config &#125;]</code>. Practice secrets are masked in logs but saved in the local lab. Never enter real credentials.</Callout>
       <div className="row" style={{ gap: 8, marginBottom: 12 }}>
         <input className="input" style={{ maxWidth: 240 }} placeholder="Group name" value={name} onChange={(e) => setName(e.target.value)} />
         <button
           className="btn primary"
-          disabled={!name}
+          disabled={!name.trim() || p.variableGroups.some(g => g.name.toLowerCase() === name.trim().toLowerCase())}
           onClick={() => {
-            p.variableGroups.push({ id: String(p.variableGroups.length + 1), name, variables: {} });
+            p.variableGroups.push({ id: String(p.variableGroups.reduce((max,g)=>Math.max(max, Number(g.id) || 0), 0) + 1), name: name.trim(), variables: {} });
             changed();
-            setOpen(name);
+            setOpen(name.trim());
             setName('');
           }}
         >
-          + Group of variables
+          + Variable group
         </button>
       </div>
       {p.variableGroups.map((g) => (
@@ -1633,6 +1652,7 @@ function Library({ p }: { p: DevOpsProject }) {
             <Icon name="library" style={{ color: 'var(--accent)' }} />
             <b>{g.name}</b>
             <span className="muted small">{Object.keys(g.variables).length} variables</span>
+            <a href={pHref(p, '/settings/permissions?resource=vg-'+g.id)} onClick={e=>e.stopPropagation()}>Pipeline permissions</a>
           </div>
           {open === g.name ? (
             <div style={{ marginTop: 10 }}>
@@ -1649,7 +1669,7 @@ function Library({ p }: { p: DevOpsProject }) {
               <div className="row" style={{ gap: 6, marginTop: 8 }}>
                 <input className="input" placeholder="Name" value={k} onChange={(e) => setK(e.target.value)} />
                 <input className="input" placeholder="Value" type={secret ? 'password' : 'text'} value={v} onChange={(e) => setV(e.target.value)} />
-                <Checkbox checked={secret} onChange={setSecret} label="🔒" />
+                <Checkbox checked={secret} onChange={setSecret} label="Secret" />
                 <button
                   className="btn"
                   disabled={!k}
@@ -1683,16 +1703,20 @@ function NewServiceConnection({ p }: { p: DevOpsProject }) {
   const [appId, setAppId] = useState('');
   const [secret, setSecret] = useState('');
   const [target, setTarget] = useState('');
+  const [openAccess, setOpenAccess] = useState(false);
   const regs = s.resources.filter((r) => r.type === 'Microsoft.ContainerRegistry/registries');
   const clusters = s.resources.filter((r) => r.type === 'Microsoft.ContainerService/managedClusters');
   const create = () => {
     const admin = portalPrincipal();
     const ok = act(() => {
+      let connection: ServiceConnection;
       if (type === 'azurerm') {
         const scope = level === 'sub' ? `/subscriptions/${sub}` : `/subscriptions/${sub}/resourceGroups/${rg}`;
-        createAzureRmConnection(p, { name, scope, subscriptionId: sub, automatic: auth === 'auto', appId: auth === 'manual' ? appId : undefined, secret: auth === 'manual' ? secret : undefined }, admin);
-      } else if (type === 'dockerregistry') createAcrConnection(p, name, target, admin);
-      else createKubernetesConnection(p, name, target, admin);
+        connection = createAzureRmConnection(p, { name, scope, subscriptionId: sub, automatic: auth === 'auto', appId: auth === 'manual' ? appId : undefined, secret: auth === 'manual' ? secret : undefined }, admin);
+      } else if (type === 'dockerregistry') connection = createAcrConnection(p, name, target, admin);
+      else connection = createKubernetesConnection(p, name, target, admin);
+      if (!openAccess) connection.pipelineIds = [];
+      saveSettings();
     }, `Service connection ${name} created`);
     if (ok) closePane();
   };
@@ -1705,7 +1729,7 @@ function NewServiceConnection({ p }: { p: DevOpsProject }) {
         {type === 'azurerm' ? (
           <>
             <Field stack label="Type of identity">
-              <Radio value={auth} onChange={setAuth} options={[{ value: 'auto', label: 'Application log (automatic)', help: 'Azure DevOps creates the service principal and assigns to it the role of Contributor in the chosen field (federacy of workload identities).' }, { value: 'manual', label: 'Existing service principal (manual)', help: 'Use the appId and the secret of a SP created with az ad sp create-for-rbac.' }]} />
+              <Radio value={auth} onChange={setAuth} options={[{ value: 'auto', label: 'App registration (automatic)', help: 'Simulate workload identity federation with a service principal and the Contributor role at the selected scope.' }, { value: 'manual', label: 'Existing service principal (manual)', help: 'Use only simulated credentials from the lab Cloud Shell. Never enter real secrets.' }]} />
             </Field>
             {auth === 'manual' ? (
               <>
@@ -1725,22 +1749,23 @@ function NewServiceConnection({ p }: { p: DevOpsProject }) {
             </Field>
             {level === 'rg' ? (
               <Field stack label="Resource group">
-                <Select value={rg} onChange={setRg} options={[{ value: '', label: 'Selecciona...' }, ...s.resourceGroups.filter((g) => g.subscriptionId === sub).map((g) => g.name)]} />
+                <Select value={rg} onChange={setRg} options={[{ value: '', label: 'Select...' }, ...s.resourceGroups.filter((g) => g.subscriptionId === sub).map((g) => g.name)]} />
               </Field>
             ) : null}
           </>
         ) : (
-          <Field stack label={type === 'dockerregistry' ? 'Container registration' : 'Cluster'} required>
-            <Select value={target} onChange={setTarget} options={[{ value: '', label: 'Selecciona...' }, ...(type === 'dockerregistry' ? regs : clusters).map((r) => ({ value: r.id, label: `${r.name} (${r.resourceGroup})` }))]} />
+          <Field stack label={type === 'dockerregistry' ? 'Container registry' : 'Cluster'} required>
+            <Select value={target} onChange={setTarget} options={[{ value: '', label: 'Select...' }, ...(type === 'dockerregistry' ? regs : clusters).map((r) => ({ value: r.id, label: `${r.name} (${r.resourceGroup})` }))]} />
           </Field>
         )}
-        <Field stack label="Name of service connection" required help="It's the value you'll put in the YAML (blueSubscription, containerRegistry, kubernetesServiceConnection).">
+        <Field stack label="Name of service connection" required help="It's the value you'll put in the YAML (azureSubscription, containerRegistry, kubernetesServiceConnection).">
           <TextInput value={name} onChange={setName} />
         </Field>
-        <Checkbox checked onChange={() => undefined} label="Grant access permission to all pipelines" />
+        <Checkbox checked={openAccess} onChange={setOpenAccess} label="Grant access permission to all pipelines" />
+        {!openAccess && <p className="muted">After saving, authorize individual pipelines under Project settings → Pipeline permissions.</p>}
       </div>
       <div className="pane-foot">
-        <button className="btn primary" disabled={!name || (type === 'azurerm' ? (level === 'rg' && !rg) || (auth === 'manual' && (!appId || !secret)) : !target)} onClick={create}>
+        <button className="btn primary" disabled={!name.trim() || (type === 'azurerm' ? (level === 'rg' && !rg) || (auth === 'manual' && (!appId || !secret)) : !target)} onClick={create}>
           Save
         </button>
         <button className="btn" onClick={closePane}>
@@ -1763,7 +1788,7 @@ function ServiceConnections({ p }: { p: DevOpsProject }) {
           New service connection
         </button>
       </div>
-      <Callout>A service connection saves how to authenticate the pipeline against Azure (a service principal with a role in a field). Pipelines never use your user: they use this identity, so their permissions (RBAC) determine what they can deploy.</Callout>
+      <Callout>A service connection gives the pipeline its own identity. Its role and scope determine what it can deploy. Use <a href={pHref(p, '/settings/permissions')}>pipeline permissions</a> to control which pipelines can use it.</Callout>
       <DataTable
         rows={p.serviceConnections}
         rowKey={(c) => c.id}
@@ -1771,9 +1796,10 @@ function ServiceConnections({ p }: { p: DevOpsProject }) {
           { key: 'n', title: 'Name', render: (c) => <b>{c.name}</b> },
           { key: 't', title: 'Type', render: (c) => typeLabel[c.type] },
           { key: 'a', title: 'Authentication', render: (c) => c.authScheme },
+          { key: 'access', title: 'Pipeline permissions', render: (c) => <a href={pHref(p, '/settings/permissions?resource=sc-'+c.id)}>{c.pipelineIds ? c.pipelineIds.length + ' authorized' : 'Open access'}</a> },
           { key: 's', title: 'Scope / destination', render: (c) => <span className="small mono">{c.scope ?? c.registryId?.split('/').pop() ?? c.clusterId?.split('/').pop()}</span> },
-          { key: 'sp', title: 'service principal (appId)', render: (c) => <span className="mono small">{c.servicePrincipalAppId}</span> },
-          { key: 'x', title: '', render: (c) => <button className="btn small" onClick={async () => (await confirmDialog({ title: 'Remove Connection', message: `Delete ${c.name}The pipelines that use it will fail.`, confirmText: 'Delete', danger: true })) && ((p.serviceConnections = p.serviceConnections.filter((x) => x.id !== c.id)), changed())}>Delete</button> },
+          { key: 'sp', title: 'Service principal (appId)', render: (c) => <span className="mono small">{c.servicePrincipalAppId}</span> },
+          { key: 'x', title: '', render: (c) => <button className="btn small" onClick={async () => (await confirmDialog({ title: 'Remove Connection', message: `Delete ${c.name}? The pipelines that use it will fail.`, confirmText: 'Delete', danger: true })) && ((p.serviceConnections = p.serviceConnections.filter((x) => x.id !== c.id)), changed())}>Delete</button> },
         ]}
         empty="There are no service connections."
       />
@@ -1788,10 +1814,11 @@ function ProjectNav({ p, area }: { p: DevOpsProject; area: string }) {
   const repo = route.parts[3] ?? p.repos[0]?.name ?? '';
   const sub = route.parts[4] ?? 'files';
   const items: [string, string, string][] = [
-    ['', 'General information', 'overview'],
+    ['', 'Overview', 'overview'],
     ['/boards', 'Boards', 'boards'],
     ['/repos', 'Repos', 'git'],
     ['/pipelines', 'Pipelines', 'pipeline'],
+    ['/learn', 'Learning lab', 'book'],
   ];
   return (
     <nav className="ado-nav">
@@ -1813,7 +1840,7 @@ function ProjectNav({ p, area }: { p: DevOpsProject; area: string }) {
                 ['commits', 'Commits'],
                 ['branches', 'Branches'],
                 ['prs', 'Pull requests'],
-                ['policies', 'Branch directives'],
+                ['policies', 'Branch policies'],
               ].map(([id, l]) => (
                 <a key={id} className={`sub${sub === id ? ' active' : ''}`} href={pHref(p, `/repos/${encodeURIComponent(repo)}/${id}`)}>
                   {l}
@@ -1834,9 +1861,9 @@ function ProjectNav({ p, area }: { p: DevOpsProject; area: string }) {
         </div>
       ))}
       <div className="sidenav-sep" />
-      <a href={pHref(p, '/settings')} className={area === 'settings' ? 'active' : ''}>
+      <a href={pHref(p, '/settings/general')} className={area === 'settings' ? 'active' : ''}>
         <Icon name="settings2" style={{ color: 'var(--text-2)' }} />
-        Project Settings
+        Project settings
       </a>
     </nav>
   );
@@ -1866,7 +1893,8 @@ export function DevOpsApp() {
   else if (area === 'pipelines') body = <PipelinesList p={p} />;
   else if (area === 'environments') body = <Environments p={p} />;
   else if (area === 'library') body = <Library p={p} />;
-  else if (area === 'settings') body = <ServiceConnections p={p} />;
+  else if (area === 'learn') body = <LearningLab p={p} />;
+  else if (area === 'settings') body = <ProjectSettings key={p.id + route.path + route.query.toString()} p={p} policies={repo => <PoliciesView repo={repo} p={p} />} connections={<ServiceConnections p={p} />} />;
   else body = <ProjectSummary p={p} />;
   return (
     <div className="ado">
@@ -1883,6 +1911,8 @@ export function DevOpsApp() {
           ) : null}
         </span>
         <span className="spacer" />
+        <SaveIndicator />
+        {p?.releaseLab && area !== 'learn' && <a className="btn small" href={pHref(p, '/learn')}>Return to lab</a>}
         <button className={`btn small${u.shellOpen ? ' primary' : ''}`} onClick={() => setUi({ shellOpen: !u.shellOpen })}>
           <Icon name="shell" size={14} /> Cloud Shell
         </button>
@@ -1896,8 +1926,8 @@ export function DevOpsApp() {
           {initials(s.me.displayName)}
         </span>
       </div>
-      <div className="ado-main">
-        {p ? <ProjectNav p={p} area={area} /> : null}
+      <div className="ado-main" key={p?.id}>
+        {p ? area === 'settings' ? <SettingsNav p={p}/> : <ProjectNav p={p} area={area} /> : null}
         {body}
       </div>
     </div>

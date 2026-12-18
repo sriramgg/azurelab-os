@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0 · 18 December 2026
+
+- Added a five-step [production release lab](docs/devops-lab.md) in an isolated practice project.
+- Expanded Project settings with repository policies, project-wide CI controls, resource permissions, environment branch checks and approval gates.
+- Fixed starter YAML, duplicate pipeline configuration paths, service connection access controls and stale pull request validation.
+- Added save status to Azure DevOps and immediate checkpoints at approval and completion. Existing v3 volumes and data paths remain unchanged.
+
 ## 3.0.1 · 18 December 2026
 
 This release replaces the previous Python and SQLite application with a TypeScript simulator and a local Node server. Version 3 follows the local save builds. See the [source notes](docs/attribution.md) for the project baseline.

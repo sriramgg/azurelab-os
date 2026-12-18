@@ -104,7 +104,7 @@ describe('renderizado de rutas', () => {
     const p = getState().devops.projects[0];
     const base = `#/devops/${encodeURIComponent(p.name)}`;
     render('#/devops');
-    for (const a of ['', '/boards', '/repos', '/repos/ui-proj/files', '/repos/ui-proj/files?path=server.js', '/repos/ui-proj/files?path=k8s', '/repos/ui-proj/commits', '/repos/ui-proj/branches', '/repos/ui-proj/prs', '/repos/ui-proj/policies', '/pipelines', '/environments', '/library', '/settings']) render(base + a);
+    for (const a of ['', '/boards', '/repos', '/repos/ui-proj/files', '/repos/ui-proj/files?path=server.js', '/repos/ui-proj/files?path=k8s', '/repos/ui-proj/commits', '/repos/ui-proj/branches', '/repos/ui-proj/prs', '/repos/ui-proj/policies', '/pipelines', '/environments', '/library', '/settings','/learn','/settings/general','/settings/repositories','/settings/pipelines','/settings/checks','/settings/permissions','/settings/connections']) render(base + a);
     for (const r of p.runs) expect(render(`${base}/pipelines/runs/${r.id}`)).toContain(r.buildNumber);
   });
 

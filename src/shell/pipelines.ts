@@ -1,7 +1,8 @@
 // Ejecutor de Azure Pipelines: interpreta el YAML y ejecuta fases, jobs y pasos en agentes hospedados simulados.
+import { canUse, deploymentBlock } from '../engine/services/devopsChecks';
 import { dump, load, loadAll } from 'js-yaml';
 import type { DevOpsProject, FsDir, Pipeline, PipelineRun, PrincipalRef, Resource, RunJob, RunStage, RunStatus, RunStep, ServiceConnection } from '../engine/types';
-import { getState, changed, speedFactor } from '../engine/store';
+import { getState, changed, speedFactor, checkpoint } from '../engine/store';
 import { setRunStarter, notifyRunFinished, createEnvironment, orgUrl } from '../engine/services/devops';
 import { findSp, principalRefForSp } from '../engine/services/identity';
 import { canRead, findResource, hasPermission, notify } from '../engine/arm';
@@ -1161,6 +1162,7 @@ function getSc(t: TaskCtx, names: string[], type: ServiceConnection['type'], req
   }
   const sc = findSc(t.jc.rc.project, name);
   if (!sc) throw new TaskError(`The pipeline is not valid. Job ${t.jc.nj.name}: Step input ${names[0]} references service connection ${name} which could not be found. The service connection does not exist, has been disabled or has not been authorized for use. For authorization details, refer to https://aka.ms/yamlauthz.`);
+  if (!sc.isReady || !canUse(sc, t.jc.rc.pipeline)) throw new TaskError(`Service connection ${name} is disabled or not authorized for this pipeline.`);
   if (sc.type !== type) throw new TaskError(`La conexión de servicio '${name}' es de tipo ${sc.type}, pero esta entrada necesita una de tipo ${type}.`);
   return sc;
 }
@@ -2032,13 +2034,14 @@ function validatePlan(rc: RunCtx) {
             if (/\$\(/.test(val)) throw new PipelineError(`Job ${j.name}: Step ${s.displayName} input ${k} references service connection ${val} which could not be found. The service connection does not exist, has been disabled or has not been authorized for use. (Las variables de una conexión de servicio deben definirse en el YAML para resolverse al compilar el pipeline.)`);
             const sc = findSc(rc.project, val);
             if (!sc) throw new PipelineError(`There was a resource authorization issue: "The pipeline is not valid. Job ${j.name}: Step ${s.displayName} input ${k} references service connection ${val} which could not be found. The service connection does not exist, has been disabled or has not been authorized for use. For authorization details, refer to https://aka.ms/yamlauthz."`);
+            if (!sc.isReady || !canUse(sc, rc.pipeline)) throw new PipelineError(`Service connection ${val} is disabled or not authorized for this pipeline. Check Project settings → Pipeline permissions.`);
             void type;
           }
         }
       }
       const pool = j.pool;
       if (pool?.name && !ciEq(pool.name, 'Azure Pipelines') && !pool.vmImage) {
-        throw new PipelineError(`There was a resource authorization issue: "The pipeline is not valid. Could not find a pool with name ${pool.name}. The pool does not exist or has not been authorized for use." (El simulador sólo dispone de agentes hospedados: usa pool: vmImage: ubuntu-latest.)`);
+        throw new PipelineError(`There was a resource authorization issue: "The pipeline is not valid. Could not find a pool with name ${pool.name}. The pool does not exist or has not been authorized for use." (Use a hosted agent such as ubuntu-latest in the simulator.)`);
       }
     }
   }
@@ -2261,25 +2264,43 @@ async function runStage(rc: RunCtx, rs: RunStage, ns: NStage): Promise<void> {
     changed();
     return;
   }
-  // Aprobaciones y comprobaciones de los entornos
+  // Check every deployment target before asking for any manual approval.
   const envs = [...new Set(ns.jobs.filter((j) => j.deployment).map((j) => j.environment!))];
-  for (const envName_ of envs) {
-    const env = project.environments.find((e) => ciEq(e.name, envName_)) ?? createEnvironment(project, envName_, false, []);
+  const targets = envs.map(name => project.environments.find(e => ciEq(e.name, name)) ?? createEnvironment(project, name, false, []));
+  const blocked = () => {
+    for (const env of targets) {
+      const error = deploymentBlock(project, rc.pipeline, run.sourceBranch, env);
+      if (!error) continue;
+      run.error = error;
+      rs.status = 'failed';
+      rs.approval = null;
+      for (const job of rs.jobs) job.status = 'skipped';
+      changed();
+      return true;
+    }
+    return false;
+  };
+  if (blocked()) return;
+  for (const env of targets) {
     if (!env.requireApproval) continue;
     if (!rs.approval || !ciEq(rs.approval.environment, env.name)) rs.approval = { environment: env.name, status: 'pending' };
     if (rs.approval.status === 'pending') {
+      const resuming = rs.status === 'waiting';
       rs.status = 'waiting';
       run.status = 'waiting';
       changed();
-      notify({
-        title: `Pending approval: ${run.pipelineName} #${run.buildNumber}`,
-        message: `The phase "${rs.displayName}" waits for approval to deploy in the environment "${env.name}".`,
-        level: 'warning',
-        link: `/devops/${encodeURIComponent(project.name)}/pipelines/runs/${run.id}`,
-      });
-      const s = getState();
-      s.emails.unshift({ id: guid(), to: s.me.upn, subject: `[Approval pending] ${project.name}/${run.pipelineName} - ${run.buildNumber}`, body: `La ejecución ${run.buildNumber} del pipeline ${run.pipelineName} necesita tu aprobación para desplegar en el entorno "${env.name}".\nFase: ${rs.displayName}\nAprueba o rechaza desde Azure DevOps > Pipelines > ejecución ${run.buildNumber}.`, time: nowIso(), read: false });
-      changed();
+      if (!resuming) {
+        notify({
+          title: `Pending approval: ${run.pipelineName} #${run.buildNumber}`,
+          message: `Stage "${rs.displayName}" needs approval to deploy to "${env.name}".`,
+          level: 'warning',
+          link: `/devops/${encodeURIComponent(project.name)}/pipelines/runs/${run.id}`,
+        });
+        const s = getState();
+        s.emails.unshift({ id: guid(), to: s.me.upn, subject: `[Approval pending] ${project.name}/${run.pipelineName} - ${run.buildNumber}`, body: `Review ${run.pipelineName} #${run.buildNumber} before deploying to ${env.name}. Open Pipelines in ${project.name} and approve or reject the ${rs.displayName} stage.`, time: nowIso(), read: false });
+        changed();
+      }
+      checkpoint();
       await waitApproval(rc, rs);
       if (canceled(rc)) {
         rs.status = 'canceled';
@@ -2290,12 +2311,13 @@ async function runStage(rc: RunCtx, rs: RunStage, ns: NStage): Promise<void> {
     }
     if (rs.approval.status === 'rejected') {
       rs.status = 'failed';
-      run.error = `La fase ${rs.displayName} fue rechazada por ${rs.approval.by ?? 'un aprobador'} (entorno ${env.name}).`;
+      run.error = `Stage ${rs.displayName} was rejected by ${rs.approval.by ?? 'an approver'} for ${env.name}.`;
       for (const j of rs.jobs) j.status = 'skipped';
       changed();
       return;
     }
   }
+  if (blocked()) return;
   rs.status = 'running';
   changed();
   for (let i = 0; i < ns.jobs.length; i++) {
@@ -2318,7 +2340,7 @@ async function executeRun(project: DevOpsProject, run: PipelineRun) {
   try {
     const pipeline = project.pipelines.find((p) => p.id === run.pipelineId);
     const repo = pipeline ? project.repos.find((r) => r.id === pipeline.repoId) : undefined;
-    if (!pipeline || !repo) throw new PipelineError('El pipeline o su repositorio ya no existen.');
+    if (!pipeline || !repo) throw new PipelineError('This pipeline or its repository no longer exists.');
     const tree = repo.commits[run.sourceVersion]?.tree ?? {};
     const yamlText = tree[pipeline.yamlPath];
     if (yamlText === undefined) throw new PipelineError(`File /${pipeline.yamlPath} not found in repository ${repo.name} branch ${run.sourceBranch} version ${run.sourceVersion}.`);
@@ -2331,7 +2353,9 @@ async function executeRun(project: DevOpsProject, run: PipelineRun) {
     const rc: RunCtx = { project, run, pipeline, plan: { variables: [], parameters: {}, stages: [] }, tree, repoName: repo.name, abort, secrets: new Set() };
     // parámetros, expresiones de plantilla y plantillas (template: / extends:)
     const provided = Object.fromEntries(Object.entries(run.variables).filter(([k]) => k.startsWith('parameters.')).map(([k, v]) => [k.slice('parameters.'.length), v]));
-    const compiled = compileDoc(doc, { project, tree, yamlPath: pipeline.yamlPath, repo: repo.name, branch: run.sourceBranch.replace('refs/heads/', ''), version: run.sourceVersion, provided, sys: systemVars(rc) });
+    // Filter before template expansion so restricted groups never enter the run's variable map.
+    const authorized = { ...project, variableGroups: project.variableGroups.filter(g => canUse(g, pipeline)) };
+    const compiled = compileDoc(doc, { project: authorized, tree, yamlPath: pipeline.yamlPath, repo: repo.name, branch: run.sourceBranch.replace('refs/heads/', ''), version: run.sourceVersion, provided, sys: systemVars(rc) });
     rc.plan = compiled.plan;
     run.parameters = compiled.parameters;
     run.expandedYaml = compiled.yaml;
@@ -2366,7 +2390,7 @@ async function executeRun(project: DevOpsProject, run: PipelineRun) {
     const st = run.stages.map((s) => s.status);
     run.status = canceled(rc) ? 'canceled' : st.includes('failed') ? 'failed' : st.includes('succeededWithIssues') ? 'succeededWithIssues' : 'succeeded';
   } catch (e: any) {
-    run.error = e instanceof PipelineError ? e.message : `Error interno del simulador: ${e?.message ?? e}`;
+    run.error = e instanceof PipelineError ? e.message : `Simulator error: ${e?.message ?? e}`;
     if (!(e instanceof PipelineError)) console.error(e);
     run.status = run.status === 'canceled' ? 'canceled' : 'failed';
     if (!run.startedAt) run.startedAt = nowIso();
@@ -2379,7 +2403,10 @@ async function executeRun(project: DevOpsProject, run: PipelineRun) {
     if (pr.buildRunId === run.id) pr.buildStatus = run.status === 'succeeded' || run.status === 'succeededWithIssues' ? 'succeeded' : 'failed';
   }
   changed();
-  if (getState().devops.projects.includes(project)) notifyRunFinished(project, run);
+  if (getState().devops.projects.includes(project)) {
+    notifyRunFinished(project, run);
+    checkpoint();
+  }
 }
 
 setRunStarter((project, run) => {
@@ -2397,7 +2424,7 @@ export function resumePipelineRuns() {
           for (const j of st.jobs) j.status = 'notStarted';
         }
       }
-      if (r.status === 'running' || r.status === 'waiting') r.status = 'running';
+      if (r.status === 'waiting') r.status = 'running';
       void executeRun(p, r);
     }
   }

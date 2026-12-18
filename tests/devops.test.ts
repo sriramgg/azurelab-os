@@ -179,7 +179,7 @@ stages:
     await waitRun(run);
     if (run.status !== 'succeeded') throw new Error(`${run.status}: ${run.error}\n${logOf(run)}`);
     expect(run.stages[0].jobs[0].steps[0].startedAt).toBe(buildStartedAt);
-    expect(() => rerunFailedStages(p, run.id)).toThrow(/con errores/);
+    expect(() => rerunFailedStages(p, run.id)).toThrow(/Only failed or canceled runs/);
   });
 
   it('errores como en Azure DevOps', () => {
@@ -218,7 +218,7 @@ describe('Boards y Repos: elementos de trabajo vinculados', () => {
     createBranch(repo, 'feature/sin', 'main');
     commitFile(p, repo, 'feature/sin', 'otro.txt', 'x', 'Cambio sin vínculo', 'Estudiante');
     const pr2 = createPullRequest(p, repo, 'feature/sin', 'main', 'Sin vínculo', '', 'Estudiante');
-    expect(prPolicyStatus(p, pr2).reasons.join(' ')).toMatch(/elemento de trabajo vinculado/);
+    expect(prPolicyStatus(p, pr2).reasons.join(' ')).toMatch(/Link at least one work item/);
     expect(() => completePullRequest(p, pr2.id, 'Estudiante')).toThrow(/TF401027/);
     expect(() => createPullRequest(p, repo, 'feature/sin', 'feature/login', 'x', '', 'Estudiante', [999])).toThrow(/TF401232/);
     completePullRequest(p, pr.id, 'Estudiante', true, true);

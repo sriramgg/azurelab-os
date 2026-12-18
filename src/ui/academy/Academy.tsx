@@ -93,6 +93,7 @@ function Dashboard() {
           ) : null}
         </div>
         <div className="row wrap" style={{ gap: 8, marginTop: 12 }}>
+          <a className="btn small" href="#/devops">Azure DevOps release lab</a>
           <a className="btn small" href="#/academy/ficheros">
             📁 File guide for .env, .gitignore, node_modules and more
           </a>

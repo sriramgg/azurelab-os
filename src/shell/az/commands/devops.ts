@@ -427,7 +427,12 @@ register({
   args: [{ name: 'id', opts: ['--id'], help: 'Id.', required: true }, projArg, orgArg, { name: 'yes', opts: ['--yes', '-y'], help: 'No confirmation.', type: 'bool' }],
   run(a, ctx) {
     const p = project(ctx, a);
-    p.pipelines = p.pipelines.filter((x) => x.id !== String(a.id));
+    const id = String(a.id);
+    p.pipelines = p.pipelines.filter(x => x.id !== id);
+    for (const resource of [...p.environments, ...p.serviceConnections, ...p.variableGroups]) {
+      if (resource.pipelineIds) resource.pipelineIds = resource.pipelineIds.filter(value => value !== id);
+    }
+    if (p.releaseLab?.pipelineId === id) delete p.releaseLab;
     changed();
     return undefined;
   },
@@ -507,7 +512,10 @@ register({
   args: [{ name: 'name', opts: ['--name'], help: 'Name.', required: true }, { name: 'variables', opts: ['--variables'], help: 'Variables nombre=valor.', type: 'kv', required: true }, { name: 'authorize', opts: ['--authorize'], help: 'Authorize for all pipelines.', type: 'bool' }, projArg, orgArg],
   run(a, ctx) {
     const p = project(ctx, a);
-    const vg = { id: String(p.variableGroups.length + 1), name: a.name, variables: Object.fromEntries(Object.entries<string>(a.variables).map(([k, v]) => [k, { value: v, isSecret: false }])) };
+    const previous = p.variableGroups.find(x => ciEq(x.name, a.name));
+    const pipelineIds = a.authorize === true ? undefined : a.authorize === false ? [] : previous?.pipelineIds;
+    const nextId = p.variableGroups.reduce((max, g) => Math.max(max, Number(g.id) || 0), 0) + 1;
+    const vg = { id: previous?.id ?? String(nextId), name: a.name, pipelineIds, variables: Object.fromEntries(Object.entries<string>(a.variables).map(([k, v]) => [k, { value: v, isSecret: false }])) };
     p.variableGroups = [...p.variableGroups.filter((x) => !ciEq(x.name, a.name)), vg];
     changed();
     return { id: Number(vg.id), name: vg.name, variables: vg.variables };

@@ -1,0 +1,166 @@
+// Runs against a production build using only disposable local storage.
+const { chromium } = require('playwright');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const assert = require('node:assert/strict');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'az-release-'));
+const dataDir = path.join(temp,'data'), mirrorDir = path.join(temp,'mirror');
+const errors = [];
+let server, browser, page, url;
+const role = (role,name) => page.getByRole(role,{name,exact:true});
+const click = name => role('button',name).click();
+const link = name => role('link',name).click();
+const text = value => page.getByText(value,{exact:true}).first().waitFor();
+const toggle = name => role('switch', name).click();
+const snap = async name => {
+  if (process.env.QA_SCREEN) await page.screenshot({path:process.env.QA_SCREEN+'-'+name+'.png'});
+};
+async function start() {
+  const {createApp}=await import('../server/server.mjs');
+  server=createApp({distDir:'dist',dataDir,mirrorDir,requireRevision:true});
+  await server.prepare();
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  url='http://127.0.0.1:'+server.address().port+'/';
+  page=await browser.newPage({viewport:{width:1366,height:850}});
+  page.setDefaultTimeout(6500);
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('response',r=>{if(r.status()>=400)errors.push(r.url()+' '+r.status());});
+  await page.goto(url);
+}
+async function stop() {
+  if(page && !page.isClosed()) await page.close();
+  if(server?.listening) { await new Promise(r=>server.close(r)); await server.flush(); }
+}
+async function sizes(name) {
+  for(const width of [1366, 390]) {
+    await page.setViewportSize({width,height:850});
+    const delta = await page.locator('.ado-body').evaluate(e=>e.scrollWidth-e.clientWidth);
+    await snap(name+width);
+    assert.ok(delta<=1,name+' overflow '+delta+'px at '+width);
+  }
+  await page.setViewportSize({width:1366,height:850});
+}
+
+(async()=>{
+  fs.mkdirSync(dataDir); fs.mkdirSync(mirrorDir);
+  browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
+  await start();
+  await page.locator('.onboarding input[type=text]').fill('Lab student');
+  await page.locator('.onboarding .btn.primary').click();
+  await page.locator('[title="Settings"]').click();
+  await page.locator('.flyout .radio').filter({hasText:'Instant'}).click();
+  await click('Save now');
+  await page.locator('[data-save=mirrored]').waitFor();
+  await page.locator('.flyout .close-x').click();
+  await page.goto(url+'#/academy');
+  await link('Azure DevOps release lab');
+  await click('Start release lab');
+  await text('0 of 5 complete');
+  await sizes('course');
+  await link('Branch policies');
+  await role('checkbox','Check for linked work items').check();
+  await link('Return to lab');
+  await text('1 of 5 complete');
+  await link('Pipeline permissions');
+  await toggle('Open access');
+  await role('checkbox','Website delivery').check();
+  await click('Save permissions');
+  await link('Return to lab');
+  await text('2 of 5 complete');
+  await link('Approvals and checks');
+  await toggle('Branch control');
+  await role('textbox','Allowed branches').fill('main');
+  await click('Save checks');
+  await page.getByText(/Enter full branch names/).waitFor();
+  await role('textbox','Allowed branches').fill('refs/heads/main');
+  await role('checkbox','Require branch protection').check();
+  await toggle('Require approval');
+  await sizes('checks');
+  await click('Save checks');
+  await link('Settings');
+  await toggle('Disable implied YAML CI trigger');
+  await toggle('Allow only parameters at queue time');
+  await click('Save');
+  await link('Service connections');
+  await role('button','New service connection').waitFor();
+  await link('Overview');
+  await role('textbox','Description').fill('Release validation project');
+  await click('Save');
+  await link('Return to lab');
+  await text('3 of 5 complete');
+  console.log('Settings and input validation passed');
+  await click('Run feature branch');
+  await page.getByText(/Branch control: refs\/heads\/feature/).first().waitFor();
+  assert.equal(await role('button','Approve').count(),0);
+  await link('Return to lab');
+  await text('4 of 5 complete');
+  await click('Run main');
+  await role('button','Approve').waitFor();
+  await snap('approval');
+  await page.locator('.az-save[data-save=mirrored]').waitFor();
+  const approvalPath = new URL(page.url()).hash;
+  await stop();
+  await start();
+  await page.goto(url+approvalPath);
+  await role('button','Approve').waitFor();
+  console.log('Pending approval survived a server restart');
+  await click('Approve');
+  await link('Return to lab');
+  await text('5 of 5 complete');
+  await page.locator('.az-save[data-save=mirrored]').waitFor();
+  console.log('Feature rejection and production approval passed');
+  await stop();
+  const read = dir=>JSON.parse(fs.readFileSync(path.join(dir,'nube.json'),'utf8')).devops.projects[0];
+  const project=read(dataDir);
+  assert.equal(project.runs[0].status,'succeeded');
+  assert.deepEqual(read(mirrorDir),project);
+  assert.equal(project.pipelineSettings.explicitCI,true);
+  assert.equal(project.pipelineSettings.parametersOnly,true);
+  assert.equal(project.description,'Release validation project');
+  await start();
+  await page.goto(url+'#/devops');
+  await link('Continue lab');
+  await text('5 of 5 complete');
+  await link('Project settings');
+  await text('1 of 1 default branches protected');
+  await link('Approvals and checks');
+  assert.equal(await role('switch','Require approval').getAttribute('aria-checked'),'true');
+  assert.equal(await role('textbox','Allowed branches').inputValue(),'refs/heads/main');
+  await link('Service connections');
+  await click('New service connection');
+  const grant=role('checkbox','Grant access permission to all pipelines');
+  assert.equal(await grant.isChecked(),false);
+  await grant.check();
+  assert.equal(await grant.isChecked(),true);
+  await grant.uncheck();
+  await click('Save');
+  await link('0 authorized');
+  await role('checkbox','Website delivery').check();
+  await click('Save permissions');
+  await link('Service connections');
+  await role('link','1 authorized').waitFor();
+  await page.goto(url+'#/devops');
+  await page.locator('.ado-body input').first().fill('New store');
+  await click('Create');
+  await link('Repos');
+  await click('Initialize');
+  await link('Pipelines');
+  await click('New pipeline');
+  await page.getByText('Azure Repos Git',{exact:true}).click();
+  await page.locator('.pane-body .file-row').filter({hasText:'New store'}).click();
+  assert.ok(await page.getByRole('radio',{name:/^Starter pipeline/}).isChecked());
+  await click('Continue');
+  await click('Save and run');
+  await page.getByText(/Succeeded · Manual run/).first().waitFor();
+  await page.locator('.az-save[data-save=mirrored]').waitFor();
+  assert.equal(read(dataDir).serviceConnections[0].pipelineIds.length,1);
+  assert.equal(read(dataDir).runs[0].status,'succeeded');
+  console.log('Service connection permissions, new project and starter YAML passed');
+  assert.deepEqual(errors,[]);
+  console.log('Clean browser, server restart and local mirror passed');
+})().catch(async e=>{
+  console.error(e, errors, page?.url(),await page?.locator('body').innerText({timeout:750}).catch(()=>''));
+  process.exitCode=1;
+}).finally(async()=>{
+  await stop(); await browser?.close();
+  fs.rmSync(temp,{recursive:true,force:true});
+});

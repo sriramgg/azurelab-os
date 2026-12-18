@@ -52,7 +52,7 @@ it.runIf(!!process.env.AZLAB_TEST_FIXTURE)('creates additional simulated content
   }
   for(const project of s.devops.projects){
     const base='#/devops/'+project.name;
-    for(const page of ['','/boards','/repos','/repos/ui-proj/files','/repos/ui-proj/files?path=server.js','/repos/ui-proj/files?path=k8s','/repos/ui-proj/commits','/repos/ui-proj/branches','/repos/ui-proj/prs','/repos/ui-proj/policies','/pipelines','/environments','/library','/settings'])routes.add(base+page);
+    for(const page of ['','/boards','/repos','/repos/ui-proj/files','/repos/ui-proj/files?path=server.js','/repos/ui-proj/files?path=k8s','/repos/ui-proj/commits','/repos/ui-proj/branches','/repos/ui-proj/prs','/repos/ui-proj/policies','/pipelines','/environments','/library','/settings','/learn','/settings/general','/settings/repositories','/settings/pipelines','/settings/checks','/settings/permissions','/settings/connections'])routes.add(base+page);
     for(const run of project.runs)routes.add(base+'/pipelines/runs/'+run.id);
     for(const def of project.pipelines)routes.add(base+'/pipelines/edit/'+def.id);
   }

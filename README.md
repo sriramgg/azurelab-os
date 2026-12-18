@@ -2,7 +2,7 @@
 
 **Practise Azure administration and DevOps on a local simulator.** Create a virtual network, attach a VM, inspect its managed identity and compare the portal workflow with the equivalent CLI commands. The lab runs on your computer without an Azure subscription.
 
-[Quick start](#quick-start) · [First lab](#first-lab) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md)
+[Quick start](#quick-start) · [First lab](#first-lab) · [DevOps release lab](docs/devops-lab.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ![VM overview showing an Ubuntu VM with a private IP, a system-assigned identity and links to the simulated CLI](docs/images/virtual-machine.png)
 
@@ -67,6 +67,10 @@ az vm identity show -g rg-sample -n rg-demo
 Open **All resources → rg-demo → Identity**. Look for **Enabled** and the principal ID returned by the last command. Under **Tags**, verify that `project` is `web`. Save, reopen the lab and compare the ID.
 
 ## Guided learning
+
+Open **Academy → Azure DevOps release lab → Start release lab** to practise a production release. You will protect a branch, restrict access, investigate a blocked deployment and approve a release from main. The [five-step walkthrough](docs/devops-lab.md) explains the settings and expected outcomes.
+
+On an existing Windows v3 installation, export a backup from **Settings → Data**, close the old lab tabs and run **INSTALL_AND_START.bat** from the updated folder once. Keep your existing Docker volume. Use **START_LAB.bat** for later sessions.
 
 The Academy contains 13 levels, 43 lessons, 47 exercises and 13 quizzes. Each exercise checks your simulated state as you work. The interface defaults to English. Some upstream practice strings, help text and code comments remain in Spanish.
 

@@ -2,7 +2,7 @@
 import type { CloudState, PrincipalRef, Settings } from './types';
 import { guid, slugify, nowIso } from './util';
 import { SAMPLE_FILES, buildFsFromMap, addMissingFiles, LATER_SAMPLE_FILES } from './seedFiles';
-import { canPersist, readKey, writeKey } from './persistence';
+import { canPersist, readKey, writeKey, flushRemote } from './persistence';
 
 const STORAGE_KEY = 'azlab:cloud:v1';
 export const SCHEMA_VERSION = 1;
@@ -179,6 +179,12 @@ function save() {
   } catch (e) {
     console.warn('Could not close temporary folder: %s', e);
   }
+}
+
+/** Start persisting a user-visible milestone before the next render. */
+export function checkpoint() {
+  flushSave();
+  void flushRemote();
 }
 
 export function flushSave() {

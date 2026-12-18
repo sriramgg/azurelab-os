@@ -122,7 +122,7 @@ function prefixed(prefix: string): Record<string, string> {
 export function importTemplate(project: DevOpsProject, repo: DevOpsRepo, templateOrUrl: string, by: string) {
   if (Object.keys(repo.branches).length) throw new ArmError('DevOpsError', 'TF400826: Import is only supported into an empty repository.', 409);
   const key = Object.keys(TEMPLATES).find((k) => templateOrUrl.toLowerCase().includes(k)) ?? null;
-  if (!key) throw new ArmError('DevOpsError', `Repositorio de origen no encontrado: ${templateOrUrl}. En el simulador puedes importar: ${Object.keys(TEMPLATES).map((k) => `https://github.com/azure-lab/${k}`).join(', ')}`, 404);
+  if (!key) throw new ArmError('DevOpsError', `Source repository not found. ${templateOrUrl}. Available sample repositories include ${Object.keys(TEMPLATES).map((k) => `https://github.com/azure-lab/${k}`).join(', ')}`, 404);
   const c = makeCommit(repo, TEMPLATES[key].files, `Imported from ${templateOrUrl}`, by, []);
   repo.branches.main = c.id;
   changed();
@@ -275,7 +275,7 @@ export interface ParsedTrigger {
   none: boolean;
 }
 
-export function parseTrigger(yamlText: string): ParsedTrigger {
+export function parseTrigger(yamlText: string, explicitCI = false): ParsedTrigger {
   let doc: any;
   try {
     doc = load(yamlText) ?? {};
@@ -283,7 +283,7 @@ export function parseTrigger(yamlText: string): ParsedTrigger {
     return { branches: [], exclude: [], paths: [], none: true };
   }
   const t = doc.trigger;
-  if (t === undefined) return { branches: ['*'], exclude: [], paths: [], none: false };
+  if (t === undefined) return { branches: ['*'], exclude: [], paths: [], none: explicitCI };
   if (t === 'none' || t === false) return { branches: [], exclude: [], paths: [], none: true };
   if (Array.isArray(t)) return { branches: t.map(String), exclude: [], paths: [], none: false };
   if (typeof t === 'string') return { branches: [t], exclude: [], paths: [], none: false };
@@ -312,10 +312,13 @@ function changedFiles(repo: DevOpsRepo, from: string | undefined, to: string): s
 
 export function triggerCi(project: DevOpsProject, repo: DevOpsRepo, branch: string, commit: string, by: string, previous?: string): PipelineRun[] {
   const out: PipelineRun[] = [];
+  for (const pr of project.pullRequests) {
+    if (pr.repoId === repo.id && pr.source === branch) queueValidation(project, pr, by);
+  }
   for (const pl of project.pipelines.filter((p) => p.repoId === repo.id)) {
     const yamlText = repo.commits[commit]?.tree[pl.yamlPath];
     if (yamlText === undefined) continue;
-    const t = parseTrigger(yamlText);
+    const t = parseTrigger(yamlText, project.pipelineSettings?.explicitCI);
     if (t.none || !branchMatches(t.branches, branch) || branchMatches(t.exclude, branch)) continue;
     if (t.paths.length) {
       const files = changedFiles(repo, previous, commit);
@@ -331,24 +334,41 @@ export function createPipeline(project: DevOpsProject, name: string, repo: DevOp
   const path = yamlPath.replace(/^\//, '');
   const tree = filesAt(repo, branch ?? repo.defaultBranch);
   if (tree[path] === undefined) {
-    throw new ArmError('DevOpsError', `The file /${path} could not be found in the repository ${repo.name} on branch ${branch ?? repo.defaultBranch}. Sube primero el YAML del pipeline al repositorio (git add, commit y push).`, 404);
+    throw new ArmError('DevOpsError', `The file /${path} could not be found in the repository ${repo.name} on branch ${branch ?? repo.defaultBranch}. Commit and push the YAML file first.`, 404);
   }
   try {
     load(tree[path]);
   } catch (e: any) {
-    throw new ArmError('DevOpsError', `/${path}: ${e?.message?.split('\n')[0] ?? 'YAML inválido'}`, 400);
+    throw new ArmError('DevOpsError', `/${path}: ${e?.message?.split('\n')[0] ?? 'Invalid YAML'}`, 400);
   }
-  const p: Pipeline = { id: String(project.pipelines.length + 1 + Math.floor(Math.random() * 3)), name, repoId: repo.id, yamlPath: path, createdAt: nowIso(), variables: {} };
-  while (project.pipelines.some((x) => x.id === p.id)) p.id = String(Number(p.id) + 1);
+  // Never give a replacement pipeline a deleted pipeline's authorizations or run history.
+  const ids = [
+    ...project.pipelines.map(pl => pl.id),
+    ...project.runs.map(run => run.pipelineId),
+    ...project.repos.map(r => r.policies?.buildValidationPipelineId),
+    ...[...project.environments, ...project.serviceConnections, ...project.variableGroups].flatMap(r => r.pipelineIds ?? []),
+    project.releaseLab?.pipelineId,
+    project.lastPipelineId,
+  ];
+  const nextId = ids.reduce<number>((max, id) => Math.max(max, Number(id) || 0), 0) + 1;
+  project.lastPipelineId = nextId;
+  const p: Pipeline = { id: String(nextId), name, repoId: repo.id, yamlPath: path, createdAt: nowIso(), variables: {} };
   project.pipelines.push(p);
   changed();
   return p;
 }
 
+export function checkVariables(project: DevOpsProject, reason: PipelineRun['reason'], variables: Record<string, string>) {
+  if (reason !== 'manual' || !project.pipelineSettings?.parametersOnly) return;
+  const invalid = Object.keys(variables).find(key => !key.startsWith('parameters.'));
+  if (invalid !== undefined) throw new ArmError('DevOpsError', `Queue-time variables are disabled for this project. Remove "${invalid}" or use a YAML parameter.`, 400);
+}
+
 export function queueRun(project: DevOpsProject, pl: Pipeline, branch: string, reason: PipelineRun['reason'], by: string, variables: Record<string, string> = {}): PipelineRun {
   const s = getState();
   const repo = project.repos.find((r) => r.id === pl.repoId)!;
-  const commit = repo.branches[branch] ?? repo.branches[repo.defaultBranch];
+  checkVariables(project, reason, variables);
+  const commit = Object.hasOwn(repo.branches, branch) ? repo.branches[branch] : undefined;
   if (!commit) throw new ArmError('DevOpsError', `Branch '${branch}' not found in repository ${repo.name}.`, 404);
   s.devops.runCounter++;
   const today = new Date();
@@ -388,7 +408,7 @@ export function findRun(project: DevOpsProject, id: string): PipelineRun {
 export function approveStage(project: DevOpsProject, runId: string, stageId: string, approve: boolean, by: string) {
   const run = findRun(project, runId);
   const st = run.stages.find((x) => x.id === stageId || x.name === stageId);
-  if (!st?.approval || st.approval.status !== 'pending') throw new ArmError('DevOpsError', 'No hay ninguna aprobación pendiente para esa fase.', 400);
+  if (run.status !== 'waiting' || !st?.approval || st.approval.status !== 'pending') throw new ArmError('DevOpsError', 'There is no pending approval for this stage.', 400);
   st.approval.status = approve ? 'approved' : 'rejected';
   st.approval.by = by;
   changed();
@@ -400,9 +420,9 @@ export function approveStage(project: DevOpsProject, runId: string, stageId: str
  */
 export function rerunFailedStages(project: DevOpsProject, runId: string): PipelineRun {
   const run = findRun(project, runId);
-  if (run.status !== 'failed' && run.status !== 'canceled') throw new ArmError('DevOpsError', 'Sólo se pueden repetir las fases de una ejecución con errores o cancelada.', 400);
+  if (run.status !== 'failed' && run.status !== 'canceled') throw new ArmError('DevOpsError', 'Only failed or canceled runs can be retried.', 400);
   const redo = run.stages.filter((s) => s.status === 'failed' || s.status === 'canceled' || s.status === 'skipped');
-  if (!redo.length) throw new ArmError('DevOpsError', 'La ejecución no tiene fases con errores que repetir.', 400);
+  if (!redo.length) throw new ArmError('DevOpsError', 'No failed stages to retry.', 400);
   for (const s of redo) {
     s.status = 'notStarted';
     s.approval = null;
@@ -445,16 +465,22 @@ export function createPullRequest(project: DevOpsProject, repo: DevOpsRepo, sour
   const mentioned = [title, description, ...commitsAhead(repo, source, target).map((c) => c.message)].flatMap((t) => mentionedWorkItems(project, t));
   const ids = [...new Set([...workItems.map(Number), ...mentioned])];
   if (ids.length) linkWorkItems(project, pr, ids);
-  if (repo.policies?.buildValidationPipelineId) {
-    const pl = project.pipelines.find((p) => p.id === repo.policies!.buildValidationPipelineId);
-    if (pl) {
-      const run = queueRun(project, pl, source, 'pullRequest', by, { 'System.PullRequest.PullRequestId': String(pr.id), 'System.PullRequest.TargetBranch': `refs/heads/${target}` });
-      pr.buildStatus = 'running';
-      pr.buildRunId = run.id;
-    }
-  }
+  if (target === repo.defaultBranch && repo.policies?.buildValidationPipelineId) queueValidation(project, pr, by);
   changed();
   return pr;
+}
+
+export function queueValidation(project: DevOpsProject, pr: PullRequest, by: string) {
+  const repo = project.repos.find(r => r.id === pr.repoId);
+  const pl = project.pipelines.find(p => p.repoId === pr.repoId && p.id === repo?.policies?.buildValidationPipelineId);
+  if (!pl || repo?.defaultBranch !== pr.target || pr.status !== 'active') return;
+  const run = queueRun(project, pl, pr.source, 'pullRequest', by, {
+    'System.PullRequest.PullRequestId': String(pr.id),
+    'System.PullRequest.TargetBranch': 'refs/heads/' + pr.target,
+  });
+  pr.buildStatus = 'running';
+  pr.buildRunId = run.id;
+  changed();
 }
 
 export function prPolicyStatus(project: DevOpsProject, pr: PullRequest): { ok: boolean; reasons: string[] } {
@@ -462,16 +488,14 @@ export function prPolicyStatus(project: DevOpsProject, pr: PullRequest): { ok: b
   const reasons: string[] = [];
   const pol = pr.target === repo.defaultBranch ? repo.policies : null;
   if (pol?.minReviewers) {
-    const n = pr.approvals.filter((a) => a !== pr.createdBy || pol.minReviewers === 0).length;
-    const all = pr.approvals.length;
-    if (all < pol.minReviewers) reasons.push(`Se necesitan ${pol.minReviewers} aprobaciones (hay ${all}).`);
-    void n;
+    const all = new Set(pr.approvals).size;
+    if (all < pol.minReviewers) reasons.push(`Requires ${pol.minReviewers} approvals. Received ${all}.`);
   }
   if (pol?.buildValidationPipelineId) {
     const run = pr.buildRunId ? project.runs.find((r) => r.id === pr.buildRunId) : undefined;
-    if (!run || run.status !== 'succeeded') reasons.push(`La compilación de validación debe terminar correctamente (estado: ${run?.status ?? 'sin ejecutar'}).`);
+    if (!run || run.pipelineId !== pol.buildValidationPipelineId || run.sourceVersion !== repo.branches[pr.source] || run.status !== 'succeeded') reasons.push('Build validation requires a successful run for the latest source commit.');
   }
-  if (pol?.requireLinkedWorkItem && !(pr.workItems ?? []).length) reasons.push('Debe haber al menos un elemento de trabajo vinculado (menciona #id en la descripción o vincúlalo en la pull request).');
+  if (pol?.requireLinkedWorkItem && !(pr.workItems ?? []).length) reasons.push('Link at least one work item to this pull request or mention its #id in the description.');
   return { ok: !reasons.length, reasons };
 }
 
@@ -572,7 +596,7 @@ export function createWorkItem(project: DevOpsProject, type: WorkItem['type'], t
 export function notifyRunFinished(project: DevOpsProject, run: PipelineRun) {
   const s = getState();
   const ok = run.status === 'succeeded';
-  notify({ title: `Pipeline ${run.pipelineName} #${run.buildNumber}: ${ok ? 'correcto' : run.status === 'canceled' ? 'cancelado' : 'with errors'}`, message: `${project.name} · ${run.sourceBranch.replace('refs/heads/', '')} · ${run.commitMessage.split('\n')[0]}`, level: ok ? 'success' : 'error', link: `/devops/${encodeURIComponent(project.name)}/pipelines/runs/${run.id}` });
+  notify({ title: `Pipeline ${run.pipelineName} #${run.buildNumber}: ${ok ? 'succeeded' : run.status === 'canceled' ? 'canceled' : 'failed'}`, message: `${project.name} · ${run.sourceBranch.replace('refs/heads/', '')} · ${run.commitMessage.split('\n')[0]}`, level: ok ? 'success' : 'error', link: `/devops/${encodeURIComponent(project.name)}/pipelines/runs/${run.id}` });
   s.emails.unshift({ id: guid(), to: s.me.upn, subject: `[Build ${ok ? 'succeeded' : 'failed'}] ${project.name}/${run.pipelineName} - ${run.buildNumber}`, body: `Pipeline ${run.pipelineName} finished with status "${run.status}".\nBranch: ${run.sourceBranch}\nCommit: ${run.sourceVersion.slice(0, 8)} ${run.commitMessage}\nRequested by: ${run.requestedBy}`, time: nowIso(), read: false });
   changed();
 }
