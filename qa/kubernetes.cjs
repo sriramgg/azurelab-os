@@ -46,6 +46,11 @@ module.exports = async function kubernetes(page, goto, id) {
   await field('target').fill('8080');
   await click('Create service');
   await see('3 ready');
+  // Internal HTTP can work before the asynchronous LoadBalancer address is assigned.
+  const ipLink = lab.locator('tr').filter({hasText:'LoadBalancer'}).locator('a');
+  await ipLink.waitFor({timeout:15000});
+  const externalIP = await ipLink.innerText();
+  assert.match(externalIP, /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/);
   await click('Test HTTP');
   await click('Send GET');
   await lab.getByText(/application listens on 80/).waitFor();
@@ -77,4 +82,5 @@ module.exports = async function kubernetes(page, goto, id) {
   await click('Send GET');
   await see('HTTP 200');
   if (process.env.AKS_SCREEN) await page.screenshot({path:process.env.AKS_SCREEN});
+  return externalIP;
 };

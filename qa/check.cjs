@@ -170,7 +170,7 @@ async function newPage(){
   }
   if (!exact && !process.env.FAST_ONLY && !process.env.PREVIOUS_DIST) {
     const aks = read().resources.find(r=>r.name===names.aks);
-    await require('./kubernetes.cjs')(page,goto,aks.id);
+    const externalIP = await require('./kubernetes.cjs')(page,goto,aks.id);
     checks.push('AKS pool, namespace, rollout recovery, logs, endpoints, port repair and ingress probes');
     await page.close();await close();await launch();await newPage();
     await goto('#/resource/'+encodeURIComponent(aks.id)+'/services?ns=training');
@@ -181,7 +181,7 @@ async function newPage(){
     for(const dir of [data,mirror]){
       const k=read(dir).resources.find(r=>r.id===aks.id).data.k8s;
       assert.equal(k.deployments.find(d=>d.meta.namespace==='training').replicas,3);
-      assert.ok(k.services.find(s=>s.meta.namespace==='training').externalIP);
+      assert.equal(k.services.find(s=>s.meta.namespace==='training').externalIP,externalIP);
       assert.equal(k.ingresses.find(i=>i.meta.namespace==='training').meta.name,'web-route');
     }
     checks.push('AKS route still serves HTTP 200 after a server restart, with both copies verified');
