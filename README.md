@@ -2,7 +2,7 @@
 
 **Practise Azure administration and DevOps on a local simulator.** Create a virtual network, attach a VM, inspect its managed identity and compare the portal workflow with the equivalent CLI commands. The lab runs on your computer without an Azure subscription.
 
-[Quick start](#quick-start) · [First lab](#first-lab) · [DevOps release lab](docs/devops-lab.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md)
+[Quick start](#quick-start) · [First lab](#first-lab) · [Kubernetes lab](docs/kubernetes-lab.md) · [DevOps release lab](docs/devops-lab.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ![VM overview showing an Ubuntu VM with a private IP, a system-assigned identity and links to the simulated CLI](docs/images/virtual-machine.png)
 
@@ -15,6 +15,7 @@ The screenshot shows a practice VM in Central India. Its private IP belongs to t
 | Compute and networking | Create a VM in an existing subnet, inspect its NIC, and compare stopping with deallocating. |
 | Storage | Upload a simulated blob, switch access tiers and review replication settings. |
 | Identity and governance | Enable a managed identity, assign roles, apply policy and inspect activity logs. |
+| Kubernetes | Deploy nginx, recover from an image pull failure, repair a service and test ingress routes. |
 | Delivery | Explore Git branches, pull requests, YAML pipelines and approvals in simulated Azure DevOps. |
 | Operations | Investigate metrics, write log queries and compare estimated costs across resource groups. |
 
@@ -67,6 +68,8 @@ az vm identity show -g rg-sample -n rg-demo
 Open **All resources → rg-demo → Identity**. Look for **Enabled** and the principal ID returned by the last command. Under **Tags**, verify that `project` is `web`. Save, reopen the lab and compare the ID.
 
 ## Guided learning
+
+Open **Kubernetes → your cluster → Workloads**. The [AKS troubleshooting lab](docs/kubernetes-lab.md) walks through namespaces, deployments, services and HTTP routing. Try the wrong target port first, then trace a successful request to the selected pod.
 
 Open **Academy → Azure DevOps release lab → Start release lab** to practise a production release. You will protect a branch, restrict access, investigate a blocked deployment and approve a release from main. The [five-step walkthrough](docs/devops-lab.md) explains the settings and expected outcomes.
 

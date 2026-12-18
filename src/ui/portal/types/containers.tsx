@@ -1,11 +1,12 @@
 // Blades de contenedores: Container Registry, Kubernetes Service (AKS) e instancias de contenedor.
 import { useState } from 'react';
 import type { Resource } from '../../../engine/types';
-import { useCloud, useTick, resourceHref, rgHref } from '../../hooks';
+import { useCloud, resourceHref, rgHref } from '../../hooks';
 import { Callout, CliBox, CodeBlock, CommandBar, CopyButton, DataTable, Checkbox, StatusPill, confirmDialog, useAsync } from '../../components/common';
 import { portalAction } from '../../portalCli';
-import { kubeOf, clusterRunning, podAge, podReady, podLogs } from '../../../engine/services/kube';
-import { K8S_VERSIONS } from '../../../engine/catalog';
+import { kubeOf, clusterRunning } from '../../../engine/services/kube';
+import { Workloads, Services } from './Kubernetes';
+import { VM_SIZES, K8S_VERSIONS } from '../../../engine/catalog';
 import { formatBytes, relTime } from '../../../engine/util';
 import { terminal, openUrl } from '../../terminal/controller';
 import type { TypeBlade } from './shared';
@@ -81,7 +82,7 @@ function AcrKeys({ r }: { r: Resource }) {
   const pw: { name: string; value: string }[] = r.data?.passwords ?? [];
   return (
     <>
-      <Callout kind="warn">Admin user is a shared card with total permissions. For production, use identities (Enter ID) and roles like AcrPull/AcrPush. For AKS, attach the record with <code>az aks update --attach-acr</code>.</Callout>
+      <Callout kind="warn">The admin account has full registry access. Practise using Microsoft Entra identities and the AcrPull or AcrPush role. To attach a registry to AKS, use <code>az aks update --attach-acr</code>.</Callout>
       <Props
         rows={[
           ['Login Server', <span className="row" style={{ gap: 6 }}><span className="mono">{r.properties.loginServer}</span><CopyButton text={r.properties.loginServer} /></span>],
@@ -101,105 +102,36 @@ function AcrKeys({ r }: { r: Resource }) {
 
 // ---------------------------------------------------------------- AKS
 
-function Workloads({ r }: { r: Resource }) {
-  useCloud();
-  useTick(2000);
-  const k = kubeOf(r);
-  const [tab, setTab] = useState<'deploy' | 'pods'>('deploy');
-  const [logs, setLogs] = useState<{ pod: string; lines: string[] } | null>(null);
-  if (!clusterRunning(r)) return <Callout kind="warn">The cluster is stopped: start the cluster to see workloads.</Callout>;
-  const pods = k.pods.filter((p) => !p.system);
-  return (
-    <>
-      <div className="tabs">
-        <button className={tab === 'deploy' ? 'active' : ''} onClick={() => setTab('deploy')}>
-          Deployments <span className="num">{k.deployments.length}</span>
-        </button>
-        <button className={tab === 'pods' ? 'active' : ''} onClick={() => setTab('pods')}>
-          Pods <span className="num">{pods.length}</span>
-        </button>
-      </div>
-      {tab === 'deploy' ? (
-        <DataTable
-          rows={k.deployments}
-          rowKey={(d) => d.meta.namespace + '/' + d.meta.name}
-          columns={[
-            { key: 'n', title: 'Name', render: (d) => <b>{d.meta.name}</b> },
-            { key: 'ns', title: 'Namespace', render: (d) => d.meta.namespace },
-            { key: 'r', title: 'Ready', render: (d) => `${k.pods.filter((p) => p.owner?.name.startsWith(d.meta.name + '-') && p.status === 'Running').length}/${d.replicas}` },
-            { key: 'i', title: 'Image', render: (d) => <span className="mono small">{d.template.containers.map((c) => c.image).join(', ')}</span> },
-            { key: 'rev', title: 'Review', render: (d) => d.revision },
-          ]}
-          empty="No implementations. Spread with kubectl apply -f deployment.yaml."
-        />
-      ) : (
-        <DataTable
-          rows={pods}
-          rowKey={(p) => p.meta.namespace + '/' + p.meta.name}
-          columns={[
-            { key: 'n', title: 'Name', render: (p) => <span className="mono small">{p.meta.name}</span> },
-            { key: 'r', title: 'Ready', render: (p) => podReady(p) },
-            { key: 's', title: 'Status', render: (p) => <span className={`pill ${p.status === 'Running' ? 'ok' : /Err|BackOff|Error/.test(p.status) ? 'bad' : 'warn'}`}>{p.status}</span> },
-            { key: 'rs', title: 'Restarts', render: (p) => p.restarts },
-            { key: 'node', title: 'Node', render: (p) => <span className="small">{p.node ?? '<none>'}</span> },
-            { key: 'ip', title: 'Pod IP', render: (p) => <span className="mono small">{p.ip ?? '—'}</span> },
-            { key: 'a', title: 'Age', render: (p) => podAge(new Date(p.createdAt).toISOString()) },
-            { key: 'l', title: '', render: (p) => <button className="btn small" onClick={() => setLogs({ pod: p.meta.name, lines: podLogs(r, p) })}>Logs</button> },
-          ]}
-          empty="There are no pods."
-        />
-      )}
-      {pods.some((p) => /ImagePull|ErrImage/.test(p.status)) ? (
-        <Callout kind="bad" title="There are pods that cannot download your image">
-          {pods.find((p) => p.pullError)?.pullError}
-          <div style={{ marginTop: 6 }}>If the image is in a private ACR, the cluster needs the AcrPull role: <code>az aks update -g {r.resourceGroup} -n {r.name} --attach-acr &lt;registro&gt;</code></div>
-        </Callout>
-      ) : null}
-      {logs ? (
-        <div style={{ marginTop: 14 }}>
-          <div className="row">
-            <h3 style={{ margin: 0 }}>Logs for {logs.pod}</h3>
-            <span className="spacer" />
-            <button className="btn small" onClick={() => setLogs(null)}>
-              Close
-            </button>
-          </div>
-          <CodeBlock code={logs.lines.join('\n') || '(no records)'} maxHeight={320} />
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-function Services({ r }: { r: Resource }) {
-  useCloud();
-  useTick(2000);
-  const k = kubeOf(r);
-  return (
-    <DataTable
-      rows={k.services}
-      rowKey={(x) => x.meta.namespace + '/' + x.meta.name}
-      columns={[
-        { key: 'n', title: 'Name', render: (x) => <b>{x.meta.name}</b> },
-        { key: 'ns', title: 'Namespace', render: (x) => x.meta.namespace },
-        { key: 't', title: 'Type', render: (x) => x.type },
-        { key: 'ci', title: 'Cluster IP', render: (x) => <span className="mono small">{x.clusterIP}</span> },
-        { key: 'e', title: 'External IP', render: (x) => (x.type === 'LoadBalancer' ? x.externalIP ? <a onClick={() => openUrl(`http://${x.externalIP}:${x.ports[0]?.port ?? 80}`)}>{x.externalIP}</a> : <span className="pill warn">&lt;pending&gt;</span> : '—') },
-        { key: 'p', title: 'Ports', render: (x) => x.ports.map((p) => `${p.port}${p.nodePort ? ':' + p.nodePort : ''}/${p.protocol}`).join(', ') },
-      ]}
-      empty="No services."
-    />
-  );
-}
-
 function NodePools({ r }: { r: Resource }) {
   useCloud();
   const pools: any[] = r.properties.agentPoolProfiles ?? [];
   const k = kubeOf(r);
-  const [counts, setCounts] = useState<Record<string, string>>(Object.fromEntries(pools.map((p) => [p.name, String(p.count)])));
+  const [counts, setCounts] = useState<Record<string, string>>({});
+  const [adding, setAdding] = useState(false);
   const { busy, run } = useAsync();
   return (
     <>
+      <div className="row">
+        <button className="btn primary" disabled={busy || !clusterRunning(r)} onClick={() => setAdding(!adding)}>{adding ? 'Cancel' : '+ Add node pool'}</button>
+        <span className="muted">User pools can scale to zero. Keep at least one system node.</span>
+      </div>
+      {adding && <form className="aks-form" onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        run(async () => {
+          const result = await portalAction('Add node pool', ['aks', 'nodepool', 'add', '-g', r.resourceGroup,
+            '--cluster-name', r.name, '-n', String(data.get('pool')), '--node-count', String(data.get('count')),
+            '--node-vm-size', String(data.get('size')), '--mode', 'User'], { subscription: r.subscriptionId });
+          if (result) setAdding(false);
+        });
+      }}>
+        <label>User pool name<input className="input" name="pool" required pattern="[a-z][a-z0-9]{0,11}" placeholder="apps" /></label>
+        <label>Node size<select className="select" name="size" defaultValue="Standard_B2s">
+          {VM_SIZES.filter((s) => s.vCPUs >= 2).map((s) => <option key={s.name}>{s.name}</option>)}
+        </select></label>
+        <label>Initial nodes<input className="input" name="count" type="number" min="0" max="1000" required defaultValue="1" /></label>
+        <div style={{flexBasis:"100%"}}><button className="btn primary" disabled={busy}>Create pool</button></div>
+      </form>}
       <DataTable
         rows={pools}
         rowKey={(p) => p.name}
@@ -208,8 +140,8 @@ function NodePools({ r }: { r: Resource }) {
           { key: 'm', title: 'Mode', render: (p) => p.mode ?? 'System' },
           { key: 's', title: 'Node size', render: (p) => p.vmSize },
           { key: 'v', title: 'Version', render: (p) => p.orchestratorVersion ?? r.properties.kubernetesVersion },
-          { key: 'c', title: 'Nodes', render: (p) => <input className="input" style={{ width: 70 }} value={counts[p.name] ?? ''} onChange={(e) => setCounts({ ...counts, [p.name]: e.target.value })} /> },
-          { key: 'x', title: '', render: (p) => <button className="btn small" disabled={busy || String(p.count) === counts[p.name]} onClick={() => run(() => portalAction('Scale node pool', ['aks', 'nodepool', 'scale', '-g', r.resourceGroup, '--cluster-name', r.name, '-n', p.name, '--node-count', counts[p.name]], { subscription: r.subscriptionId, success: `Group ${p.name} scaled to ${counts[p.name]} nodes` }))}>Scale</button> },
+          { key: 'c', title: 'Nodes', render: (p) => <input className="input" style={{ width: 70 }} aria-label={'Nodes in ' + p.name} type="number" min={p.mode === 'System' ? 1 : 0} max={1000} value={counts[p.name] ?? p.count} onChange={(e) => setCounts({ ...counts, [p.name]: e.target.value })} /> },
+          { key: 'x', title: '', render: (p) => <button className="btn small" disabled={busy || !clusterRunning(r) || !counts[p.name] || String(p.count) === counts[p.name]} onClick={() => run(() => portalAction('Scale node pool', ['aks', 'nodepool', 'scale', '-g', r.resourceGroup, '--cluster-name', r.name, '-n', p.name, '--node-count', counts[p.name]], { subscription: r.subscriptionId, success: `Pool ${p.name} scaled to ${counts[p.name]} nodes` }))}>Scale</button> },
         ]}
       />
       <h3 className="section-title">Nodes</h3>
@@ -231,7 +163,7 @@ function ClusterConfig({ r }: { r: Resource }) {
             key={v}
             className="btn primary"
             onClick={async () => {
-              if (await confirmDialog({ title: `Update to ${v}`, message: 'Nodes will be updated one by one (cordon/drain). Only a minor version can be uploaded each time.', confirmText: 'Refresh' }))
+              if (await confirmDialog({ title: `Update to ${v}`, message: 'The lab updates the cluster and node pool versions. Upgrade one minor version at a time.', confirmText: 'Upgrade' }))
                 await portalAction('Update Kubernetes', ['aks', 'upgrade', ...gn(r), '-k', v, '--yes'], { subscription: r.subscriptionId, success: `Cluster updated to ${v}` });
             }}
           >

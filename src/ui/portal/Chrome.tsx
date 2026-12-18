@@ -422,16 +422,19 @@ export function AccountMenu() {
 export function Toasts() {
   const u = useUi();
   // Notifications already show the result. Keep the flyout controls accessible.
-  if (u.notificationsOpen) return null;
+  if (u.notificationsOpen || u.settingsOpen || u.accountOpen) return null;
+  const lastSuccess = u.toasts.filter(t => t.level === 'success').at(-1);
   return (
-    <div className="toasts">
-      {u.toasts.map((t) => (
+    <div className="toasts" aria-live="polite">
+      {u.toasts.filter(t => t.level !== 'success' || t === lastSuccess).map((t) => (
         <div key={t.id} className={`toast ${t.level}`}>
           <Icon name={t.level === 'success' ? 'success' : t.level === 'error' ? 'error' : t.level === 'warning' ? 'warn' : 'info'} style={{ color: t.level === 'success' ? 'var(--success)' : t.level === 'error' ? 'var(--danger-icon)' : t.level === 'warning' ? 'var(--warning-icon)' : 'var(--accent)', marginTop: 2 }} />
           <div style={{ minWidth: 0 }}>
             <div className="t">{t.title}</div>
             {t.message ? <div className="m">{t.message}</div> : null}
           </div>
+          <button className="close-x" style={{marginLeft:'auto'}} aria-label="Dismiss notification"
+            onClick={() => setUi((state) => ({toasts:state.toasts.filter(item => item.id !== t.id)}))}>×</button>
         </div>
       ))}
     </div>

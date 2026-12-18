@@ -7,10 +7,9 @@ import { getState, changed, speedFactor } from '../../engine/store';
 import { ciEq } from '../../engine/util';
 import { parseKubeconfig, setCurrentContext, setContextNamespace } from '../../engine/services/kubeconfig';
 import {
-  allClusters, applyObject, clusterRunning, createDeployment, deleteObject, exposeDeployment, findDeployment, kubeOf, kubeletPrincipal, podAge, podLogs, podReady,
+  allClusters, deploymentPods, probeService, serviceEndpoints, applyObject, clusterRunning, createDeployment, deleteObject, exposeDeployment, findDeployment, kubeOf, kubeletPrincipal, podAge, podLogs, podReady,
   refreshKube, resolveImage, rolloutUndo, scaleDeployment, setImage, meta, type KPod, type KubeState,
 } from '../../engine/services/kube';
-import { renderApp, appListenPort } from '../../engine/services/appRuntime';
 
 const CLIENT_VERSION = 'v1.32.6';
 
@@ -36,7 +35,7 @@ function resolveContext(ctx: CmdCtx, nsFlag?: string, allNs = false, contextFlag
   const cfg = readConfig(ctx);
   if (!cfg || !cfg.contexts.length) {
     eprintln(ctx.io, CONN_REFUSED);
-    hint(ctx.io, 'kubectl no tiene ningún clúster configurado. Ejecuta: az aks get-credentials -g <grupo> -n <clúster>');
+    hint(ctx.io, 'Configure a cluster with az aks get-credentials -g <group> -n <cluster>');
     return null;
   }
   const name = contextFlag ?? cfg.current;
@@ -49,8 +48,8 @@ function resolveContext(ctx: CmdCtx, nsFlag?: string, allNs = false, contextFlag
   const cluster = allClusters().find((c) => ciEq(c.properties.fqdn, host));
   if (!cluster || !clusterRunning(cluster)) {
     eprintln(ctx.io, `Unable to connect to the server: dial tcp: lookup ${host}${cluster ? ': i/o timeout' : ': no such host'}`);
-    if (cluster) hint(ctx.io, `El clúster "${cluster.name}" está detenido. Inícialo con: az aks start -g ${cluster.resourceGroup} -n ${cluster.name}`);
-    else hint(ctx.io, 'El clúster de este contexto ya no existe. Revisa "kubectl config get-contexts" o vuelve a ejecutar az aks get-credentials.');
+    if (cluster) hint(ctx.io, `Start the stopped cluster with az aks start -g ${cluster.resourceGroup} -n ${cluster.name}`);
+    else hint(ctx.io, 'The cluster for this context no longer exists. Check "kubectl config get-contexts" or run az aks get-credentials again.');
     return null;
   }
   refreshKube(cluster);
@@ -97,14 +96,14 @@ function podObj(p: KPod, cluster: Resource) {
     kind: 'Pod',
     metadata: { name: p.meta.name, namespace: p.meta.namespace, labels: p.meta.labels, uid: p.meta.uid, creationTimestamp: p.meta.creationTimestamp, ownerReferences: p.owner?.name ? [{ kind: p.owner.kind, name: p.owner.name }] : [] },
     spec: { containers: p.containers.map((c) => ({ name: c.name, image: c.image, ports: c.ports, env: c.env })), nodeName: p.node },
-    status: { phase: p.status === 'Running' ? 'Running' : p.status === 'Completed' ? 'Succeeded' : 'Pending', podIP: p.ip, hostIP: p.node ? '10.224.0.4' : undefined, containerStatuses: p.containers.map((c) => ({ name: c.name, image: c.image, ready: p.status === 'Running', restartCount: p.restarts, state: p.status === 'Running' ? { running: { startedAt: p.meta.creationTimestamp } } : { waiting: { reason: p.status, message: p.pullError } } })) },
+    status: { phase: p.status === 'Running' ? 'Running' : p.status === 'Completed' ? 'Succeeded' : 'Pending', podIP: p.ip, hostIP: kubeOf(cluster).nodes.find(n => n.name === p.node)?.internalIP, containerStatuses: p.containers.map((c) => ({ name: c.name, image: c.image, ready: p.status === 'Running', restartCount: p.restarts, state: p.status === 'Running' ? { running: { startedAt: p.meta.creationTimestamp } } : { waiting: { reason: p.status, message: p.pullError } } })) },
   };
 }
 
 function deployObj(d: KubeState['deployments'][number], k: KubeState) {
-  const pods = k.pods.filter((p) => p.meta.namespace === d.meta.namespace && Object.entries(d.selector).every(([a, b]) => p.meta.labels[a] === b) && p.status !== 'Terminating');
+  const pods = deploymentPods(k, d);
   const ready = pods.filter((p) => p.status === 'Running').length;
-  return { apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name: d.meta.name, namespace: d.meta.namespace, labels: d.meta.labels, annotations: { 'deployment.kubernetes.io/revision': String(d.revision), ...d.meta.annotations }, creationTimestamp: d.meta.creationTimestamp }, spec: { replicas: d.replicas, selector: { matchLabels: d.selector }, template: { metadata: { labels: d.template.labels }, spec: { containers: d.template.containers } } }, status: { replicas: pods.length, readyReplicas: ready, availableReplicas: ready, updatedReplicas: pods.length } };
+  return { apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name: d.meta.name, namespace: d.meta.namespace, labels: d.meta.labels, annotations: { 'deployment.kubernetes.io/revision': String(d.revision), ...d.meta.annotations }, creationTimestamp: d.meta.creationTimestamp }, spec: { replicas: d.replicas, selector: { matchLabels: d.selector }, template: { metadata: { labels: d.template.labels }, spec: { containers: d.template.containers } } }, status: { replicas: pods.length, readyReplicas: ready, availableReplicas: ready, updatedReplicas: deploymentPods(k, d, true).length } };
 }
 
 function svcObj(s: KubeState['services'][number]) {
@@ -159,7 +158,7 @@ function getRows(kind: string, k: KCtx, opts: { wide: boolean; selector?: string
     }
     case 'replicasets':
       return [[...nsCol, 'NAME', 'DESIRED', 'CURRENT', 'READY', 'AGE'], ...pick(nsFilter(kube.replicasets, k)).map((r) => {
-        const pods = kube.pods.filter((p) => p.owner?.name === r.meta.name && p.status !== 'Terminating');
+        const pods = kube.pods.filter((p) => p.meta.namespace === r.meta.namespace && p.owner?.name === r.meta.name && p.status !== 'Terminating');
         return [...nsVal(r.meta.namespace), r.meta.name, String(r.replicas), String(pods.length), String(pods.filter((p) => p.status === 'Running').length), podAge(r.meta.creationTimestamp)];
       })];
     case 'services':
@@ -173,7 +172,7 @@ function getRows(kind: string, k: KCtx, opts: { wide: boolean; selector?: string
     case 'secrets':
       return [[...nsCol, 'NAME', 'TYPE', 'DATA', 'AGE'], ...pick(nsFilter(kube.secrets, k)).map((c) => [...nsVal(c.meta.namespace), c.meta.name, c.type ?? 'Opaque', String(Object.keys(c.data).length), podAge(c.meta.creationTimestamp)])];
     case 'events':
-      return [[...nsCol, 'LAST SEEN', 'TYPE', 'REASON', 'OBJECT', 'MESSAGE'], ...kube.events.filter((e) => k.allNs || true).slice(-40).map((e) => [...nsVal('default'), podAge(e.time), e.type === 'Warning' ? C.yellow(e.type) : e.type, e.reason, e.object, e.message.length > 120 ? e.message.slice(0, 117) + '...' : e.message])];
+      return [[...nsCol, 'LAST SEEN', 'TYPE', 'REASON', 'OBJECT', 'MESSAGE'], ...kube.events.filter((e) => k.allNs || (e.namespace ?? 'default') === k.ns).slice(-40).map((e) => [...nsVal(e.namespace ?? 'default'), podAge(e.time), e.type === 'Warning' ? C.yellow(e.type) : e.type, e.reason, e.object, e.message.length > 120 ? e.message.slice(0, 117) + '...' : e.message])];
     case 'hpa':
       return [[...nsCol, 'NAME', 'REFERENCE', 'TARGETS', 'MINPODS', 'MAXPODS', 'REPLICAS', 'AGE'], ...pick(nsFilter(kube.hpas, k)).map((h) => {
         const d = kube.deployments.find((x) => x.meta.name === h.target);
@@ -183,8 +182,8 @@ function getRows(kind: string, k: KCtx, opts: { wide: boolean; selector?: string
       return [[...nsCol, 'NAME', 'CLASS', 'HOSTS', 'ADDRESS', 'PORTS', 'AGE'], ...pick(nsFilter(kube.ingresses, k)).map((i) => [...nsVal(i.meta.namespace), i.meta.name, 'webapprouting.kubernetes.azure.com', (i.rules ?? []).map((r: any) => r.host ?? '*').join(','), '', '80', podAge(i.meta.creationTimestamp)])];
     case 'endpoints':
       return [[...nsCol, 'NAME', 'ENDPOINTS', 'AGE'], ...pick(nsFilter(kube.services, k)).map((s) => {
-        const eps = kube.pods.filter((p) => p.meta.namespace === s.meta.namespace && p.status === 'Running' && Object.keys(s.selector).length && Object.entries(s.selector).every(([a, b]) => p.meta.labels[a] === b));
-        return [...nsVal(s.meta.namespace), s.meta.name, eps.length ? eps.map((p) => `${p.ip}:${s.ports[0]?.targetPort}`).join(',') : '<none>', podAge(s.meta.creationTimestamp)];
+        const eps = s.ports.flatMap((port) => serviceEndpoints(kube, s, port));
+        return [...nsVal(s.meta.namespace), s.meta.name, eps.length ? eps.map(({pod, target}) => `${pod.ip}:${target}`).join(',') : '<none>', podAge(s.meta.creationTimestamp)];
       })];
   }
   return null;
@@ -249,6 +248,9 @@ async function cmdGet(ctx: CmdCtx, args: string[], k: KCtx, flags: Set<string>, 
       if (it.kind === 'pods') objs.push(...nsFilter(kube.pods, k).filter((p) => (!it.name || p.meta.name === it.name) && labelMatch(p.meta.labels, selector)).map((p) => podObj(p, k.cluster)));
       else if (it.kind === 'deployments') objs.push(...nsFilter(kube.deployments, k).filter((d) => !it.name || d.meta.name === it.name).map((d) => deployObj(d, kube)));
       else if (it.kind === 'services') objs.push(...nsFilter(kube.services, k).filter((s) => !it.name || s.meta.name === it.name).map(svcObj));
+      else if (it.kind === 'ingresses') objs.push(...nsFilter(kube.ingresses, k).filter((i) => !it.name || i.meta.name === it.name).map((i) => ({
+        apiVersion: 'networking.k8s.io/v1', kind: 'Ingress', metadata: i.meta, spec: { rules: i.rules },
+      })));
       else if (it.kind === 'nodes') objs.push(...kube.nodes.filter((n) => !it.name || n.name === it.name).map((n) => ({ apiVersion: 'v1', kind: 'Node', metadata: { name: n.name, labels: { 'kubernetes.azure.com/agentpool': n.pool, 'kubernetes.io/os': 'linux' } }, status: { addresses: [{ type: 'InternalIP', address: n.internalIP }], nodeInfo: { kubeletVersion: `v${n.version}`, osImage: 'Ubuntu 22.04.5 LTS' }, conditions: [{ type: 'Ready', status: 'True' }] } })));
       else if (it.kind === 'namespaces') objs.push(...kube.namespaces.filter((n) => !it.name || n.name === it.name).map((n) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name: n.name }, status: { phase: n.status } })));
       else if (it.kind === 'configmaps' || it.kind === 'secrets') objs.push(...nsFilter(it.kind === 'configmaps' ? kube.configmaps : kube.secrets, k).filter((c) => !it.name || c.meta.name === it.name).map((c) => ({ apiVersion: 'v1', kind: it.kind === 'configmaps' ? 'ConfigMap' : 'Secret', metadata: { name: c.meta.name, namespace: c.meta.namespace }, data: it.kind === 'secrets' ? Object.fromEntries(Object.entries(c.data).map(([a, b]) => [a, btoa(b)])) : c.data, type: c.type })));
@@ -281,7 +283,7 @@ function describe(ctx: CmdCtx, kind: string, name: string | undefined, k: KCtx):
   const kube = kubeOf(k.cluster);
   const lines: string[] = [];
   const evs = (obj: string) => {
-    const list = kube.events.filter((e) => e.object === obj).slice(-12);
+    const list = kube.events.filter((e) => e.object === obj && (e.namespace ?? 'default') === k.ns).slice(-12);
     lines.push('Events:');
     if (!list.length) lines.push('  <none>');
     else {
@@ -298,7 +300,7 @@ function describe(ctx: CmdCtx, kind: string, name: string | undefined, k: KCtx):
     }
     for (const p of pods) {
       const c = p.containers[0];
-      lines.push(`Name:             ${p.meta.name}`, `Namespace:        ${p.meta.namespace}`, `Priority:         0`, `Service Account:  default`, `Node:             ${p.node ? `${p.node}/10.224.0.4` : '<none>'}`, `Start Time:       ${new Date(p.createdAt).toUTCString()}`, `Labels:           ${Object.entries(p.meta.labels).map(([a, b]) => `${a}=${b}`).join('\n                  ')}`, `Status:           ${p.status === 'Running' ? 'Running' : 'Pending'}`, `IP:               ${p.ip ?? ''}`, `Controlled By:    ${p.owner?.name ? `ReplicaSet/${p.owner.name}` : '<none>'}`, `Containers:`, `  ${c.name}:`, `    Image:          ${c.image}`, `    Port:           ${c.ports?.[0]?.containerPort ? `${c.ports[0].containerPort}/TCP` : '<none>'}`, `    State:          ${p.status === 'Running' ? 'Running' : 'Waiting'}`, ...(p.status !== 'Running' ? [`      Reason:       ${p.status}`] : []), `    Ready:          ${p.status === 'Running'}`, `    Restart Count:  ${p.restarts}`, `    Environment:${(c.env ?? []).length ? '\n' + (c.env ?? []).map((e) => `      ${e.name}:  ${e.value ?? '<set from ref>'}`).join('\n') : '    <none>'}`, `Conditions:`, `  Type              Status`, `  Ready             ${p.status === 'Running' ? 'True' : 'False'}`, `QoS Class:         BestEffort`);
+      lines.push(`Name:             ${p.meta.name}`, `Namespace:        ${p.meta.namespace}`, `Priority:         0`, `Service Account:  default`, `Node:             ${p.node ? `${p.node}/${kube.nodes.find(n => n.name === p.node)?.internalIP ?? ''}` : '<none>'}`, `Start Time:       ${new Date(p.createdAt).toUTCString()}`, `Labels:           ${Object.entries(p.meta.labels).map(([a, b]) => `${a}=${b}`).join('\n                  ')}`, `Status:           ${p.status === 'Running' ? 'Running' : 'Pending'}`, `IP:               ${p.ip ?? ''}`, `Controlled By:    ${p.owner?.name ? `ReplicaSet/${p.owner.name}` : '<none>'}`, `Containers:`, `  ${c.name}:`, `    Image:          ${c.image}`, `    Port:           ${c.ports?.[0]?.containerPort ? `${c.ports[0].containerPort}/TCP` : '<none>'}`, `    State:          ${p.status === 'Running' ? 'Running' : 'Waiting'}`, ...(p.status !== 'Running' ? [`      Reason:       ${p.status}`] : []), `    Ready:          ${p.status === 'Running'}`, `    Restart Count:  ${p.restarts}`, `    Environment:${(c.env ?? []).length ? '\n' + (c.env ?? []).map((e) => `      ${e.name}:  ${e.value ?? '<set from ref>'}`).join('\n') : '    <none>'}`, `Conditions:`, `  Type              Status`, `  Ready             ${p.status === 'Running' ? 'True' : 'False'}`, `QoS Class:         BestEffort`);
       evs(`pod/${p.meta.name}`);
       lines.push('');
     }
@@ -309,8 +311,8 @@ function describe(ctx: CmdCtx, kind: string, name: string | undefined, k: KCtx):
       return 1;
     }
     const o = deployObj(d, kube);
-    const rsList = kube.replicasets.filter((r) => r.owner === d.meta.name);
-    lines.push(`Name:                   ${d.meta.name}`, `Namespace:              ${d.meta.namespace}`, `CreationTimestamp:      ${new Date(d.meta.creationTimestamp).toUTCString()}`, `Labels:                 ${Object.entries(d.meta.labels).map(([a, b]) => `${a}=${b}`).join(',') || '<none>'}`, `Annotations:            deployment.kubernetes.io/revision: ${d.revision}`, `Selector:               ${Object.entries(d.selector).map(([a, b]) => `${a}=${b}`).join(',')}`, `Replicas:               ${d.replicas} desired | ${o.status.updatedReplicas} updated | ${o.status.replicas} total | ${o.status.availableReplicas} available | ${o.status.replicas - o.status.availableReplicas} unavailable`, `StrategyType:           RollingUpdate`, `RollingUpdateStrategy:  25% max unavailable, 25% max surge`, `Pod Template:`, `  Labels:  ${Object.entries(d.template.labels).map(([a, b]) => `${a}=${b}`).join(',')}`, `  Containers:`, ...d.template.containers.flatMap((c) => [`   ${c.name}:`, `    Image:        ${c.image}`, `    Port:         ${c.ports?.[0]?.containerPort ?? '<none>'}/TCP`]), `OldReplicaSets:  ${rsList.slice(0, -1).map((r) => `${r.meta.name} (${kube.pods.filter((p) => p.owner?.name === r.meta.name).length}/${r.replicas} replicas created)`).join(', ') || '<none>'}`, `NewReplicaSet:   ${rsList[rsList.length - 1]?.meta.name ?? '<none>'} (${o.status.replicas}/${d.replicas} replicas created)`);
+    const rsList = kube.replicasets.filter((r) => r.owner === d.meta.name && r.meta.namespace === d.meta.namespace).sort((a,b) => a.revision - b.revision);
+    lines.push(`Name:                   ${d.meta.name}`, `Namespace:              ${d.meta.namespace}`, `CreationTimestamp:      ${new Date(d.meta.creationTimestamp).toUTCString()}`, `Labels:                 ${Object.entries(d.meta.labels).map(([a, b]) => `${a}=${b}`).join(',') || '<none>'}`, `Annotations:            deployment.kubernetes.io/revision: ${d.revision}`, `Selector:               ${Object.entries(d.selector).map(([a, b]) => `${a}=${b}`).join(',')}`, `Replicas:               ${d.replicas} desired | ${o.status.updatedReplicas} updated | ${o.status.replicas} total | ${o.status.availableReplicas} available | ${o.status.replicas - o.status.availableReplicas} unavailable`, `StrategyType:           RollingUpdate`, `RollingUpdateStrategy:  25% max unavailable, 25% max surge`, `Pod Template:`, `  Labels:  ${Object.entries(d.template.labels).map(([a, b]) => `${a}=${b}`).join(',')}`, `  Containers:`, ...d.template.containers.flatMap((c) => [`   ${c.name}:`, `    Image:        ${c.image}`, `    Port:         ${c.ports?.[0]?.containerPort ?? '<none>'}/TCP`]), `OldReplicaSets:  ${rsList.slice(0, -1).map((r) => `${r.meta.name} (${kube.pods.filter((p) => p.meta.namespace === r.meta.namespace && p.owner?.name === r.meta.name).length}/${r.replicas} replicas created)`).join(', ') || '<none>'}`, `NewReplicaSet:   ${rsList[rsList.length - 1]?.meta.name ?? '<none>'} (${o.status.replicas}/${d.replicas} replicas created)`);
     lines.push('Events:', '  Type    Reason             Age   From                   Message', '  ----    ------             ----  ----                   -------', ...rsList.map((r) => `  Normal  ScalingReplicaSet  ${podAge(r.meta.creationTimestamp).padEnd(5)} deployment-controller  Scaled up replica set ${r.meta.name} to ${r.replicas}`));
   } else if (kind === 'services') {
     const s = nsFilter(kube.services, k).find((x) => x.meta.name === name);
@@ -318,8 +320,8 @@ function describe(ctx: CmdCtx, kind: string, name: string | undefined, k: KCtx):
       eprintln(ctx.io, `Error from server (NotFound): services "${name}" not found`);
       return 1;
     }
-    const eps = kube.pods.filter((p) => p.meta.namespace === s.meta.namespace && p.status === 'Running' && Object.keys(s.selector).length && Object.entries(s.selector).every(([a, b]) => p.meta.labels[a] === b));
-    lines.push(`Name:                     ${s.meta.name}`, `Namespace:                ${s.meta.namespace}`, `Selector:                 ${Object.entries(s.selector).map(([a, b]) => `${a}=${b}`).join(',') || '<none>'}`, `Type:                     ${s.type}`, `IP:                       ${s.clusterIP}`, ...(s.type === 'LoadBalancer' ? [`LoadBalancer Ingress:     ${s.externalIP ?? ''}`] : []), ...s.ports.flatMap((p) => [`Port:                     <unset>  ${p.port}/${p.protocol}`, `TargetPort:               ${p.targetPort}/${p.protocol}`, ...(p.nodePort ? [`NodePort:                 <unset>  ${p.nodePort}/${p.protocol}`] : [])]), `Endpoints:                ${eps.map((p) => `${p.ip}:${s.ports[0]?.targetPort}`).join(',') || '<none>'}`, `Session Affinity:         None`, `Events:`, s.type === 'LoadBalancer' ? `  Normal  EnsuringLoadBalancer  ${podAge(s.meta.creationTimestamp)}  service-controller  Ensuring load balancer${s.externalIP ? `\n  Normal  EnsuredLoadBalancer   ${podAge(s.meta.creationTimestamp)}  service-controller  Ensured load balancer` : ''}` : '  <none>');
+    const eps = s.ports.flatMap((port) => serviceEndpoints(kube, s, port));
+    lines.push(`Name:                     ${s.meta.name}`, `Namespace:                ${s.meta.namespace}`, `Selector:                 ${Object.entries(s.selector).map(([a, b]) => `${a}=${b}`).join(',') || '<none>'}`, `Type:                     ${s.type}`, `IP:                       ${s.clusterIP}`, ...(s.type === 'LoadBalancer' ? [`LoadBalancer Ingress:     ${s.externalIP ?? ''}`] : []), ...s.ports.flatMap((p) => [`Port:                     <unset>  ${p.port}/${p.protocol}`, `TargetPort:               ${p.targetPort}/${p.protocol}`, ...(p.nodePort ? [`NodePort:                 <unset>  ${p.nodePort}/${p.protocol}`] : [])]), `Endpoints:                ${eps.map(({pod, target}) => `${pod.ip}:${target}`).join(',') || '<none>'}`, `Session Affinity:         None`, `Events:`, s.type === 'LoadBalancer' ? `  Normal  EnsuringLoadBalancer  ${podAge(s.meta.creationTimestamp)}  service-controller  Ensuring load balancer${s.externalIP ? `\n  Normal  EnsuredLoadBalancer   ${podAge(s.meta.creationTimestamp)}  service-controller  Ensured load balancer` : ''}` : '  <none>');
   } else if (kind === 'nodes') {
     const n = kube.nodes.find((x) => x.name === name) ?? kube.nodes[0];
     if (!n) {
@@ -327,9 +329,9 @@ function describe(ctx: CmdCtx, kind: string, name: string | undefined, k: KCtx):
       return 1;
     }
     const podsOn = kube.pods.filter((p) => p.node === n.name);
-    lines.push(`Name:               ${n.name}`, `Roles:              <none>`, `Labels:             agentpool=${n.pool}`, `                    kubernetes.io/os=linux`, `                    node.kubernetes.io/instance-type=Standard_D2s_v5`, `Conditions:`, `  Type             Status`, `  Ready            True`, `Addresses:`, `  InternalIP:  ${n.internalIP}`, `  Hostname:    ${n.name}`, `Capacity:`, `  cpu:                ${n.cpu}`, `  memory:             ${n.memoryGi * 1024 * 1024}Ki`, `  pods:               250`, `System Info:`, `  Kernel Version:             5.15.0-1073-azure`, `  OS Image:                   Ubuntu 22.04.5 LTS`, `  Container Runtime Version:  containerd://1.7.22-1`, `  Kubelet Version:            v${n.version}`, `Non-terminated Pods:          (${podsOn.length} in total)`, ...podsOn.map((p) => `  ${p.meta.namespace.padEnd(14)} ${p.meta.name}`));
+    lines.push(`Name:               ${n.name}`, `Roles:              <none>`, `Labels:             agentpool=${n.pool}`, `                    kubernetes.io/os=linux`, `                    node.kubernetes.io/instance-type=${n.vmSize ?? 'Standard_D2s_v5'}`, `Conditions:`, `  Type             Status`, `  Ready            True`, `Addresses:`, `  InternalIP:  ${n.internalIP}`, `  Hostname:    ${n.name}`, `Capacity:`, `  cpu:                ${n.cpu}`, `  memory:             ${n.memoryGi * 1024 * 1024}Ki`, `  pods:               250`, `System Info:`, `  Kernel Version:             5.15.0-1073-azure`, `  OS Image:                   Ubuntu 22.04.5 LTS`, `  Container Runtime Version:  containerd://1.7.22-1`, `  Kubelet Version:            v${n.version}`, `Non-terminated Pods:          (${podsOn.length} in total)`, ...podsOn.map((p) => `  ${p.meta.namespace.padEnd(14)} ${p.meta.name}`));
   } else {
-    eprintln(ctx.io, `error: describe no está implementado para "${kind}" en el simulador (prueba pods, deployments, services o nodes).`);
+    eprintln(ctx.io, `error: the simulator cannot describe "${kind}". Try pods, deployments, services or nodes.`);
     return 1;
   }
   println(ctx.io, lines.join('\n'));
@@ -377,10 +379,9 @@ async function rolloutStatus(ctx: CmdCtx, k: KCtx, name: string, timeoutSec: num
       eprintln(ctx.io, `Error from server (NotFound): deployments.apps "${name}" not found`);
       return 1;
     }
-    const newest = kube.replicasets.filter((r) => r.owner === d.meta.name).sort((a, b) => b.revision - a.revision)[0];
-    const newPods = kube.pods.filter((p) => p.owner?.name === newest?.meta.name && p.status !== 'Terminating');
+    const newPods = deploymentPods(kube, d, true);
     const ready = newPods.filter((p) => p.status === 'Running').length;
-    const oldLeft = kube.pods.filter((p) => p.owner?.name && p.owner.name !== newest?.meta.name && kube.replicasets.some((r) => r.meta.name === p.owner!.name && r.owner === d.meta.name)).length;
+    const oldLeft = deploymentPods(kube, d).length - newPods.length;
     if (ready >= d.replicas && !oldLeft) {
       println(ctx.io, `deployment "${name}" successfully rolled out`);
       return 0;
@@ -391,7 +392,7 @@ async function rolloutStatus(ctx: CmdCtx, k: KCtx, name: string, timeoutSec: num
     if ((Date.now() - start) / 1000 > timeoutSec * Math.max(0.2, speedFactor() || 0.2)) {
       eprintln(ctx.io, `error: deployment "${name}" exceeded its progress deadline`);
       const bad = newPods.find((p) => ['ErrImagePull', 'ImagePullBackOff', 'CrashLoopBackOff'].includes(p.status));
-      if (bad) hint(ctx.io, `El pod ${bad.meta.name} está en ${bad.status}. Revisa "kubectl describe pod ${bad.meta.name}" (eventos) o "kubectl logs".`);
+      if (bad) hint(ctx.io, `Pod ${bad.meta.name} is in ${bad.status}. Check events with "kubectl describe pod ${bad.meta.name}" or use "kubectl logs".`);
       return 1;
     }
     await delay(800, ctx.io);
@@ -404,7 +405,9 @@ function findPodByRef(kube: KubeState, ref: string, k: KCtx): KPod | undefined {
     const kind = ALIASES[t] ?? t;
     if (kind === 'deployments') {
       const d = kube.deployments.find((x) => x.meta.name === n && x.meta.namespace === k.ns);
-      return d ? kube.pods.find((p) => p.meta.namespace === k.ns && Object.entries(d.selector).every(([a, b]) => p.meta.labels[a] === b) && p.status === 'Running') ?? kube.pods.find((p) => Object.entries(d.selector).every(([a, b]) => p.meta.labels[a] === b)) : undefined;
+      if (!d) return undefined;
+      const owned = deploymentPods(kube, d);
+      return owned.find((p) => p.status === 'Running') ?? owned[0];
     }
     ref = n;
   }
@@ -471,7 +474,7 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
       const nsOpt = raw.find((x) => x.startsWith('--namespace='))?.slice(12) ?? nsFlag;
       const target = flags.has('current') ? cfg?.current : args[1];
       if (!cfg || !target || !nsOpt) {
-        eprintln(ctx.io, 'error: usa: kubectl config set-context --current --namespace=<ns>');
+        eprintln(ctx.io, 'error: usage: kubectl config set-context --current --namespace=<ns>');
         return 1;
       }
       ctx.sess.fs.writeFile(p, setContextNamespace(ctx.sess.fs.readFile(p), target, nsOpt));
@@ -543,7 +546,7 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
               const eq = v.indexOf('=');
               data[v.slice(0, eq)] = v.slice(eq + 1);
             }
-            applyObject(cluster, { apiVersion: 'v1', kind: isSecret ? 'Secret' : 'ConfigMap', metadata: { name: nm, namespace: k.ns }, ...(isSecret ? { stringData: data } : { data }) }, k.ns);
+            applyObject(cluster, { apiVersion: 'v1', kind: isSecret ? 'Secret' : 'ConfigMap', metadata: { name: nm, namespace: k.ns }, ...(isSecret ? { stringData: data } : { data }) }, k.ns, true);
             println(ctx.io, `${isSecret ? 'secret' : 'configmap'}/${nm} created`);
             return 0;
           }
@@ -563,7 +566,7 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
       for (const d of docs) {
         try {
           if (d.kind && !['Namespace'].includes(d.kind) && d.metadata && !d.metadata.namespace) d.metadata.namespace = k.ns;
-          const r = applyObject(cluster, d, k.ns);
+          const r = applyObject(cluster, d, k.ns, sub === 'create');
           if (sub === 'create' && r.action !== 'created') {
             eprintln(ctx.io, `Error from server (AlreadyExists): error when creating "${files[0]}": ${r.kind}s "${r.name}" already exists`);
             code = 1;
@@ -593,7 +596,7 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
           eprintln(ctx.io, 'error: You must provide one or more resources by argument or filename.');
           return 1;
         }
-        if (flags.has('all')) names = (ALIASES[t] === 'pods' ? kube.pods : ALIASES[t] === 'deployments' ? kube.deployments : ALIASES[t] === 'services' ? kube.services : []).filter((x: any) => x.meta.namespace === k.ns && x.meta.name !== 'kubernetes').map((x: any) => x.meta.name);
+        if (flags.has('all')) names = (ALIASES[t] === 'pods' ? kube.pods : ALIASES[t] === 'deployments' ? kube.deployments : ALIASES[t] === 'services' ? kube.services : ALIASES[t] === 'ingresses' ? kube.ingresses : []).filter((x: any) => x.meta.namespace === k.ns && x.meta.name !== 'kubernetes').map((x: any) => x.meta.name);
         for (const n of names) println(ctx.io, deleteObject(cluster, t, n, k.ns));
         return 0;
       } catch (e) {
@@ -625,7 +628,7 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
         return 1;
       }
       try {
-        const r = exposeDeployment(cluster, name, (opts.type ?? 'ClusterIP') as any, Number(opts.port), opts['target-port'] ? Number(opts['target-port']) : undefined, k.ns, opts.name);
+        const r = exposeDeployment(cluster, name, (opts.type ?? 'ClusterIP') as any, Number(opts.port), opts['target-port'], k.ns, opts.name);
         println(ctx.io, `service/${r.name} exposed`);
         return 0;
       } catch (e) {
@@ -634,7 +637,7 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
     }
     case 'set': {
       if (args[0] !== 'image') {
-        eprintln(ctx.io, `error: el simulador sólo soporta "kubectl set image"`);
+        eprintln(ctx.io, `error: the simulator only supports "kubectl set image"`);
         return 1;
       }
       const [, target, ...pairs] = args;
@@ -717,7 +720,7 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
       for (const e of pod.containers[0].env ?? []) if (e.value !== undefined) env[e.name] = e.value;
       const c0 = cmd[0];
       if (!c0 || /^(ba)?sh$|\/bin\/(ba)?sh$/.test(c0)) {
-        println(ctx.io, C.dim('(El shell interactivo dentro del pod no está disponible; ejecuta comandos concretos: env, ls, cat, curl http://<servicio>)'));
+        println(ctx.io, C.dim('(Interactive pod shells are unavailable. Try env, ls, cat or curl http://<service>)'));
         return 0;
       }
       if (c0 === 'env' || c0 === 'printenv') println(ctx.io, Object.entries(env).map(([a, b]) => `${a}=${b}`).join('\n'));
@@ -736,19 +739,13 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
           return 6;
         }
         const port = Number(m[2] ?? 80);
-        const p = svc.ports.find((x) => x.port === port);
-        const target = kube.pods.find((x) => x.meta.namespace === svc.meta.namespace && x.status === 'Running' && Object.keys(svc.selector).length && Object.entries(svc.selector).every(([a, b]) => x.meta.labels[a] === b));
-        if (!p || !target) {
-          eprintln(ctx.io, `curl: (7) Failed to connect to ${m[1]} port ${port}: Connection refused`);
+        const probe = probeService(cluster, svc, port, m[3] ?? '/');
+        if (!probe.response) {
+          eprintln(ctx.io, 'curl: (7) ' + probe.error);
           return 7;
         }
-        const tres = resolveImage(target.containers[0].image, kubeletPrincipal(cluster));
-        if (!tres.ok || appListenPort(tres.pkg!) !== p.targetPort) {
-          eprintln(ctx.io, `curl: (7) Failed to connect to ${m[1]} port ${port}: Connection refused`);
-          return 7;
-        }
-        println(ctx.io, renderApp(tres.pkg!, m[3] ?? '/', {}).body);
-      } else println(ctx.io, C.dim(`(exec ${cmd.join(' ')}: simulado)`));
+        println(ctx.io, probe.response.body);
+      } else println(ctx.io, C.dim(`(exec ${cmd.join(' ')}: simulated)`));
       return 0;
     }
     case 'top': {
@@ -820,10 +817,10 @@ async function kubectlMain(argv: string[], ctx: CmdCtx, fixed?: KCtx): Promise<n
     }
     case 'port-forward':
       println(ctx.io, `Forwarding from 127.0.0.1:${(args[1] ?? '8080:80').split(':')[0]} -> ${(args[1] ?? '8080:80').split(':')[1] ?? ''}`);
-      hint(ctx.io, 'port-forward bloquearía el terminal; en el simulador usa un Service de tipo LoadBalancer o "kubectl exec <pod> -- curl http://<servicio>".');
+      hint(ctx.io, 'The simulator does not open a real port. Use a LoadBalancer service or "kubectl exec <pod> -- curl http://<service>".');
       return 0;
     case 'edit':
-      eprintln(ctx.io, 'error: kubectl edit no está disponible; edita el YAML con "code fichero.yaml" y aplícalo con "kubectl apply -f".');
+      eprintln(ctx.io, 'error: use "code file.yaml" and "kubectl apply -f file.yaml" in this lab.');
       return 1;
     case 'explain':
       println(ctx.io, `KIND:       ${args[0]}\nDESCRIPTION:\n  (see https://kubernetes.io/docs/reference/kubernetes-api/)`);

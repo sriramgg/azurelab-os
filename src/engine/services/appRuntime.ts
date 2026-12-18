@@ -135,7 +135,7 @@ export function appListenPort(pkg: AppPackage): number {
 export function startupLog(pkg: AppPackage): string[] {
   if (pkg.publicImage) {
     if (pkg.publicImage === 'nginx') return ['/docker-entrypoint.sh: Configuration complete; ready for start up', `${new Date().toISOString()} [notice] 1#1: nginx/1.27.2`, `${new Date().toISOString()} [notice] 1#1: start worker processes`];
-    return [`Iniciando ${pkg.publicImage}...`];
+    return [`Starting ${pkg.publicImage}...`];
   }
   const err = appStartError(pkg);
   if (err) return err.split('\n');
@@ -146,7 +146,7 @@ export function startupLog(pkg: AppPackage): string[] {
     const src = pkg.files[entry] ?? '';
     const m = /console\.log\(\s*(`[^`]*`|'[^']*'|"[^"]*")\s*\)/.exec(src);
     const vars = { port: String(port) } as Record<string, string>;
-    const line = m ? evalExpr(m[1], vars, effectiveEnv(pkg)) : `Servidor escuchando en el puerto ${port}`;
+    const line = m ? evalExpr(m[1], vars, effectiveEnv(pkg)) : `Server listening on port ${port}`;
     // dotenv 17 anuncia cuántas variables ha inyectado desde el .env.
     const dot = usesDotenv(pkg.files) && pkg.files['.env'] !== undefined ? [`[dotenv@17.2.3] injecting env (${Object.keys(parseDotenv(pkg.files['.env'])).length}) from .env`] : [];
     return [`> node ${entry}`, ...dot, String(line ?? '')];

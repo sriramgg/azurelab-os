@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.0 · 18 December 2026
+
+- Added a [Kubernetes troubleshooting lab](docs/kubernetes-lab.md) with namespace selection, node pool creation, deployment scaling, image updates, rollback, logs and events.
+- Added service creation and editing, ready endpoints, HTTP diagnostics and ingress routing with Prefix and Exact paths.
+- Fixed cross-namespace rollout, log lookup and deletion errors. Duplicate create requests preserve the existing object. The simulator validates replica counts and port assignments and releases generated service IPs.
+- Limited stacked success messages and added a dismiss button to keep portal actions accessible.
+- Kept the existing Docker volume and Windows copy paths. Rebuild once with `INSTALL_AND_START.bat`.
+
 ## 3.1.0 · 18 December 2026
 
 - Added a five-step [production release lab](docs/devops-lab.md) in an isolated practice project.

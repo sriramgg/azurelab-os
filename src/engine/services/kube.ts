@@ -1,6 +1,6 @@
 // Motor de Kubernetes simulado para clústeres AKS.
 import type { CloudState, PrincipalRef, Resource } from '../types';
-import { findPublicImage, normalizeImageName } from '../catalog';
+import { findPublicImage, findVmSize, normalizeImageName } from '../catalog';
 import { ciEq, guid, nowIso, seededRandom, fnv1a, shortHash, randomPublicIp } from '../util';
 import { hasPermission, createImmediate, findRg } from '../arm';
 import { changed, getState, speedFactor } from '../store';
@@ -18,7 +18,7 @@ export interface KMeta {
 export interface KContainer {
   name: string;
   image: string;
-  ports?: { containerPort: number; protocol?: string }[];
+  ports?: { name?: string; containerPort: number; protocol?: string }[];
   env?: { name: string; value?: string; valueFrom?: any }[];
   resources?: any;
 }
@@ -32,6 +32,7 @@ export interface KNode {
   created: string;
   cpu: number;
   memoryGi: number;
+  vmSize?: string;
 }
 
 export interface KDeployment {
@@ -55,6 +56,7 @@ export interface KReplicaSet {
 export type PodStatus = 'Pending' | 'ContainerCreating' | 'Running' | 'ErrImagePull' | 'ImagePullBackOff' | 'CrashLoopBackOff' | 'Terminating' | 'Completed' | 'Error';
 
 export interface KEvent {
+  namespace?: string;
   type: 'Normal' | 'Warning';
   reason: string;
   message: string;
@@ -84,7 +86,7 @@ export interface KService {
   meta: KMeta;
   type: 'ClusterIP' | 'NodePort' | 'LoadBalancer';
   selector: Record<string, string>;
-  ports: { name?: string; port: number; targetPort: number; nodePort?: number; protocol: string }[];
+  ports: { name?: string; port: number; targetPort: number | string; nodePort?: number; protocol: string }[];
   clusterIP: string;
   externalIP: string | null;
   externalReadyAt?: number;
@@ -157,13 +159,26 @@ export function syncNodes(k: KubeState, clusterId: string, pools: any[], version
   if (running) {
     for (const p of pools) {
       if (p.powerState?.code === 'Stopped') continue;
+      const size = findVmSize(p.vmSize);
+      const capacity = { cpu: size?.vCPUs ?? 2, memoryGi: size?.memoryGB ?? 8, vmSize: size?.name };
       const h = String(fnv1a(clusterId + p.name) % 100000000).padStart(8, '0');
       for (let i = 0; i < (p.count ?? 0); i++) {
         const name = `aks-${p.name}-${h}-vmss${i.toString(36).padStart(6, '0')}`;
         const prev = k.nodes.find((n) => n.name === name);
-        desired.push(prev ? { ...prev, version } : { name, pool: p.name, status: 'Ready', version, internalIP: `10.224.0.${4 + desired.length}`, created: nowIso(), cpu: 2, memoryGi: 8 });
+        desired.push(prev ? { ...prev, version, ...capacity } : { name, pool: p.name, status: 'Ready', version, internalIP: `10.224.0.${4 + desired.length}`, created: nowIso(), ...capacity });
       }
     }
+  }
+  // Keep addresses stable when an earlier pool grows in front of another pool.
+  const previous = new Map(k.nodes.map((n) => [n.name,n]));
+  const reserved = new Set(k.nodes.map((n) => n.internalIP));
+  let address = 4;
+  const nextIp = () => '10.224.' + Math.floor(address / 250) + '.' + (address % 250);
+  for (const node of desired) {
+    if (previous.has(node.name)) continue;
+    while (reserved.has(nextIp())) address++;
+    node.internalIP = nextIp();
+    reserved.add(node.internalIP);
   }
   k.nodes = desired;
   // Pods de sistema
@@ -287,12 +302,12 @@ function podEvent(k: KubeState, pod: KPod, type: KEvent['type'], reason: string,
   if (prev) {
     prev.count++;
     prev.time = nowIso();
-  } else pod.events.push({ type, reason, message, object: obj, time: nowIso(), count: 1, from });
-  const prevGlobal = k.events.find((e) => e.object === obj && e.reason === reason && e.message === message);
+  } else pod.events.push({ namespace: pod.meta.namespace, type, reason, message, object: obj, time: nowIso(), count: 1, from });
+  const prevGlobal = k.events.find((e) => e.namespace === pod.meta.namespace && e.object === obj && e.reason === reason && e.message === message);
   if (prevGlobal) {
     prevGlobal.count++;
     prevGlobal.time = nowIso();
-  } else k.events.push({ type, reason, message, object: obj, time: nowIso(), count: 1, from });
+  } else k.events.push({ namespace: pod.meta.namespace, type, reason, message, object: obj, time: nowIso(), count: 1, from });
   if (k.events.length > 300) k.events = k.events.slice(-200);
 }
 
@@ -360,6 +375,13 @@ export function refreshKube(cluster: Resource, s: CloudState = getState()) {
       d.history.push({ revision: d.revision, images: d.template.containers.map((c) => c.image).join(','), changeCause: d.meta.annotations['kubernetes.io/change-cause'] ?? '<none>', templateHash: hash, template: JSON.parse(JSON.stringify(d.template)) });
       dirty = true;
     }
+    if (rs.revision !== d.revision) {
+      // A previously used image can become current again via apply or set image.
+      d.revision++;
+      d.history = d.history.filter((h) => h.templateHash !== hash);
+      d.history.push({ revision: d.revision, images: rs.template.containers.map((c) => c.image).join(','), changeCause: '<none>', templateHash: hash, template: structuredClone(rs.template) });
+      dirty = true;
+    }
     rs.revision = d.revision;
     rs.replicas = d.replicas;
     const mine = k.pods.filter((p) => p.owner?.name === rs!.meta.name && p.meta.namespace === ns && p.status !== 'Terminating');
@@ -376,9 +398,9 @@ export function refreshKube(cluster: Resource, s: CloudState = getState()) {
       dirty = true;
     }
     // escalar a cero los RS antiguos sólo cuando el nuevo está listo (rolling update)
-    const ready = k.pods.filter((p) => p.owner?.name === rs!.meta.name && p.status === 'Running').length;
+    const ready = k.pods.filter((p) => p.meta.namespace === ns && p.owner?.name === rs!.meta.name && p.status === 'Running').length;
     for (const old of k.replicasets.filter((r) => r.owner === d.meta.name && r.meta.namespace === ns && r !== rs)) {
-      const oldPods = k.pods.filter((p) => p.owner?.name === old.meta.name && p.status !== 'Terminating');
+      const oldPods = k.pods.filter((p) => p.meta.namespace === ns && p.owner?.name === old.meta.name && p.status !== 'Terminating');
       if (ready >= d.replicas || d.replicas === 0) {
         old.replicas = 0;
         for (const p of oldPods) {
@@ -402,6 +424,11 @@ export function refreshKube(cluster: Resource, s: CloudState = getState()) {
     if (!pod.node) continue;
     if (now < pod.nextTransition) continue;
     const c = pod.containers[0];
+    if (!c?.image) {
+      pod.status = 'Error';
+      pod.pullError = 'Missing container image. Recreate this pod with a valid image.';
+      continue;
+    }
     switch (pod.status) {
       case 'Pending':
         pod.status = 'ContainerCreating';
@@ -474,9 +501,8 @@ export function refreshKube(cluster: Resource, s: CloudState = getState()) {
       try {
         const nodeRg = cluster.properties.nodeResourceGroup;
         if (findRg(cluster.subscriptionId, nodeRg, s)) {
-          createImmediate({ type: 'Microsoft.Network/publicIPAddresses', name: `kubernetes-a${shortHash(svc.meta.uid, 31)}`, location: cluster.location, sku: { name: 'Standard' }, tags: { 'k8s-azure-service': `${svc.meta.namespace}/${svc.meta.name}`, 'k8s-azure-cluster-name': 'kubernetes' }, properties: {} }, nodeRg, cluster.subscriptionId);
-          const pip = s.resources.find((r) => ciEq(r.resourceGroup, nodeRg) && r.tags['k8s-azure-service'] === `${svc.meta.namespace}/${svc.meta.name}`);
-          if (pip) pip.properties.ipAddress = ip;
+          const pip = createImmediate({ type: 'Microsoft.Network/publicIPAddresses', name: `kubernetes-a${shortHash(svc.meta.uid, 31)}`, location: cluster.location, sku: { name: 'Standard' }, tags: { 'k8s-azure-service': `${svc.meta.namespace}/${svc.meta.name}`, 'k8s-azure-cluster-name': 'kubernetes' }, properties: {} }, nodeRg, cluster.subscriptionId);
+          pip.properties.ipAddress = ip;
         }
       } catch {
         /* sin grupo de nodos */
@@ -508,17 +534,72 @@ export interface ApplyResult {
   action: 'created' | 'configured' | 'unchanged';
 }
 
+export function deploymentPods(k: KubeState, d: KDeployment, currentOnly = false) {
+  const owners = new Set(k.replicasets.filter((rs) =>
+    rs.meta.namespace === d.meta.namespace && rs.owner === d.meta.name && (!currentOnly || rs.revision === d.revision)
+  ).map((rs) => rs.meta.name));
+  return k.pods.filter((p) => p.meta.namespace === d.meta.namespace && p.status !== 'Terminating' &&
+    p.owner?.kind === 'ReplicaSet' && owners.has(p.owner.name));
+}
+
+function releasePublicIp(cluster: Resource, service: KService) {
+  if (!service.externalIP) return;
+  const state = getState();
+  const name = 'kubernetes-a' + shortHash(service.meta.uid, 31);
+  const index = state.resources.findIndex((r) =>
+    r.subscriptionId === cluster.subscriptionId && r.resourceGroup === cluster.properties.nodeResourceGroup &&
+    ciEq(r.type, 'Microsoft.Network/publicIPAddresses') && r.name === name &&
+    r.tags?.['k8s-azure-service'] === service.meta.namespace + '/' + service.meta.name);
+  if (index !== -1) state.resources.splice(index, 1);
+}
+
+function replicaCount(n: number) {
+  if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error('Enter a whole number of replicas from 0 to 100 for this lab.');
+  return n;
+}
+
+function portNumber(n: number) {
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error('Ports must be whole numbers from 1 to 65535.');
+  return n;
+}
+
+function servicePorts(k: KubeState, existing: KService | undefined, type: KService['type'], spec: any[]): KService['ports'] {
+  const taken = new Set(k.services.filter((s) => s !== existing).flatMap((s) => s.ports.map((p) => p.nodePort)));
+  return spec.map((p) => {
+    const port = portNumber(Number(p.port));
+    const protocol = p.protocol ?? 'TCP';
+    if (!['TCP','UDP','SCTP'].includes(protocol)) throw new Error('Choose TCP, UDP or SCTP.');
+    const target = p.targetPort ?? port;
+    const named = typeof target === 'string' && /[a-z]/.test(target);
+    if (named && (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(target) || target.length > 15 || target.includes('--')))
+      throw new Error('Invalid target port name.');
+    const targetPort = named ? target : portNumber(Number(target));
+    let nodePort: number | undefined;
+    if (type !== 'ClusterIP') {
+      nodePort = Number(p.nodePort ?? existing?.ports.find((x) => x.port === port && x.protocol === protocol)?.nodePort ?? 0);
+      if (!nodePort && p.nodePort == null) {
+        nodePort = 30000;
+        while (taken.has(nodePort)) nodePort++;
+      }
+      if (!Number.isInteger(nodePort) || nodePort < 30000 || nodePort > 32767 || taken.has(nodePort))
+        throw new Error('Choose an unused node port from 30000 to 32767.');
+      taken.add(nodePort);
+    }
+    return { name: p.name, port, targetPort, protocol, nodePort };
+  });
+}
+
 function normContainers(list: any[]): KContainer[] {
   return (list ?? []).map((c) => ({
     name: String(c.name ?? 'app'),
     image: String(c.image ?? ''),
-    ports: (c.ports ?? []).map((p: any) => ({ containerPort: Number(p.containerPort), protocol: p.protocol ?? 'TCP' })),
+    ports: (c.ports ?? []).map((p: any) => ({ name: p.name, containerPort: portNumber(Number(p.containerPort)), protocol: p.protocol ?? 'TCP' })),
     env: (c.env ?? []).map((e: any) => ({ name: String(e.name), value: e.value !== undefined ? String(e.value) : undefined, valueFrom: e.valueFrom })),
     resources: c.resources,
   }));
 }
 
-export function applyObject(cluster: Resource, obj: any, defaultNs = 'default'): ApplyResult {
+export function applyObject(cluster: Resource, obj: any, defaultNs = 'default', createOnly = false): ApplyResult {
   const k = kubeOf(cluster);
   if (!obj || typeof obj !== 'object') throw new Error('error: error validating data: invalid object');
   const kind = String(obj.kind ?? '');
@@ -530,6 +611,18 @@ export function applyObject(cluster: Resource, obj: any, defaultNs = 'default'):
   const annotations = obj.metadata?.annotations ?? {};
   const lower = kind.toLowerCase();
   if (lower !== 'namespace') ensureNamespace(k, ns);
+  if (typeof name !== 'string' || name.length > 253 || name.split('.').some((part) => !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(part) || part.length > 63)
+      || (['namespace', 'service'].includes(lower) && name.includes('.')))
+    throw new Error('Use a lowercase DNS name with letters, numbers and internal hyphens.');
+  if (createOnly) {
+    const lists: Record<string, { meta: KMeta }[]> = {
+      deployment: k.deployments, service: k.services, ingress: k.ingresses, pod: k.pods,
+      configmap: k.configmaps, secret: k.secrets, horizontalpodautoscaler: k.hpas,
+    };
+    const exists = lower === 'namespace' ? k.namespaces.some((n) => n.name === name)
+      : lists[lower]?.some((x) => x.meta.namespace === ns && x.meta.name === name);
+    if (exists) throw new Error(`Error from server (AlreadyExists): ${kind} "${name}" already exists`);
+  }
   switch (lower) {
     case 'namespace': {
       if (k.namespaces.some((n) => n.name === name)) return { kind: 'namespace', name, action: 'unchanged' };
@@ -544,10 +637,10 @@ export function applyObject(cluster: Resource, obj: any, defaultNs = 'default'):
       if (!Object.keys(selector).length) throw new Error(`The Deployment "${name}" is invalid: spec.selector: Required value`);
       if (!labelsMatch(selector, tplLabels)) throw new Error(`The Deployment "${name}" is invalid: spec.template.metadata.labels: Invalid value: ${JSON.stringify(tplLabels)}: \`selector\` does not match template \`labels\``);
       const containers = normContainers(spec.template?.spec?.containers);
-      if (!containers.length || containers.some((c) => !c.image)) throw new Error(`The Deployment "${name}" is invalid: spec.template.spec.containers[0].image: Required value`);
+      if (!containers.length || containers.some((c) => !c.image.trim())) throw new Error(`The Deployment "${name}" is invalid: spec.template.spec.containers[0].image: Required value`);
       const existing = k.deployments.find((d) => d.meta.name === name && d.meta.namespace === ns);
       const template = { labels: tplLabels, containers };
-      const replicas = spec.replicas === undefined ? 1 : Number(spec.replicas);
+      const replicas = replicaCount(spec.replicas === undefined ? 1 : Number(spec.replicas));
       if (existing) {
         const same = JSON.stringify(existing.template) === JSON.stringify(template) && existing.replicas === replicas;
         if (JSON.stringify(existing.selector) !== JSON.stringify(selector)) throw new Error(`The Deployment "${name}" is invalid: spec.selector: Invalid value: field is immutable`);
@@ -567,14 +660,15 @@ export function applyObject(cluster: Resource, obj: any, defaultNs = 'default'):
       const spec = obj.spec ?? {};
       const type = (spec.type ?? 'ClusterIP') as KService['type'];
       if (!['ClusterIP', 'NodePort', 'LoadBalancer'].includes(type)) throw new Error(`The Service "${name}" is invalid: spec.type: Unsupported value: "${type}"`);
-      const ports = (spec.ports ?? []).map((p: any) => ({ name: p.name, port: Number(p.port), targetPort: Number(p.targetPort ?? p.port), protocol: p.protocol ?? 'TCP', nodePort: type !== 'ClusterIP' ? 30000 + (fnv1a(name + p.port) % 2767) : undefined }));
-      if (!ports.length) throw new Error(`The Service "${name}" is invalid: spec.ports: Required value`);
       const existing = k.services.find((sv) => sv.meta.name === name && sv.meta.namespace === ns);
+      const ports = servicePorts(k, existing, type, spec.ports ?? []);
+      if (!ports.length) throw new Error('Specify at least one service port.');
       if (existing) {
         const same = existing.type === type && JSON.stringify(existing.ports) === JSON.stringify(ports) && JSON.stringify(existing.selector) === JSON.stringify(spec.selector ?? {});
         existing.selector = spec.selector ?? {};
         existing.ports = ports;
         if (existing.type !== type) {
+          releasePublicIp(cluster, existing);
           existing.type = type;
           existing.externalIP = null;
           existing.externalReadyAt = type === 'LoadBalancer' ? t(4000) : undefined;
@@ -614,6 +708,7 @@ export function applyObject(cluster: Resource, obj: any, defaultNs = 'default'):
     }
     case 'pod': {
       const containers = normContainers(obj.spec?.containers);
+      if (!containers.length || containers.some((c) => !c.image.trim())) throw new Error('A container image is required.');
       if (k.pods.some((p) => p.meta.name === name && p.meta.namespace === ns)) return { kind: 'pod', name, action: 'unchanged' };
       newPod(k, cluster, name, ns, labels, containers, { kind: 'None', name: '' });
       changed();
@@ -629,10 +724,22 @@ export function applyObject(cluster: Resource, obj: any, defaultNs = 'default'):
       return { kind: 'horizontalpodautoscaler.autoscaling', name, action: 'created' };
     }
     case 'ingress': {
-      k.ingresses = k.ingresses.filter((h) => !(h.meta.name === name && h.meta.namespace === ns));
-      k.ingresses.push({ meta: meta(name, ns, labels), rules: obj.spec?.rules ?? [] });
+      const rules = obj.spec?.rules;
+      if (!Array.isArray(rules) || !rules.length) throw new Error('Specify at least one ingress rule.');
+      for (const rule of rules) {
+        if (typeof (rule?.host ?? '') !== 'string' || !Array.isArray(rule?.http?.paths) || !rule.http.paths.length)
+          throw new Error('Each rule needs at least one HTTP path.');
+        for (const path of rule.http.paths) {
+          const svc = path?.backend?.service;
+          if (typeof path?.path !== 'string' || !path.path.startsWith('/') || !svc?.name || !(svc.port?.number || svc.port?.name))
+            throw new Error('Use a path starting with / and specify a backend service and port.');
+        }
+      }
+      const existing = k.ingresses.find((h) => h.meta.name === name && h.meta.namespace === ns);
+      if (existing) existing.rules = rules;
+      else k.ingresses.push({ meta: meta(name, ns, labels, annotations), rules });
       changed();
-      return { kind: 'ingress.networking.k8s.io', name, action: 'created' };
+      return { kind: 'ingress.networking.k8s.io', name, action: existing ? 'configured' : 'created' };
     }
     default:
       throw new Error(`error: resource mapping not found for name: "${name}" namespace: "${ns}" from "manifest": no matches for kind "${kind}" in version "${obj.apiVersion}"\nensure CRDs are installed first`);
@@ -644,8 +751,8 @@ export function createDeployment(cluster: Resource, name: string, image: string,
     apiVersion: 'apps/v1',
     kind: 'Deployment',
     metadata: { name, namespace: ns, labels: { app: name } },
-    spec: { replicas, selector: { matchLabels: { app: name } }, template: { metadata: { labels: { app: name } }, spec: { containers: [{ name: image.split('/').pop()!.split(':')[0].replace(/[^a-z0-9-]/g, '-'), image, ports: port ? [{ containerPort: port }] : [] }] } } },
-  });
+    spec: { replicas, selector: { matchLabels: { app: name } }, template: { metadata: { labels: { app: name } }, spec: { containers: [{ name: image.split('/').pop()!.split(':')[0].replace(/[^a-z0-9-]/g, '-'), image, ports: port !== undefined ? [{ containerPort: port }] : [] }] } } },
+  }, ns, true);
 }
 
 export function findDeployment(k: KubeState, name: string, ns: string): KDeployment {
@@ -657,7 +764,7 @@ export function findDeployment(k: KubeState, name: string, ns: string): KDeploym
 export function scaleDeployment(cluster: Resource, name: string, replicas: number, ns = 'default') {
   const k = kubeOf(cluster);
   const d = findDeployment(k, name, ns);
-  d.replicas = replicas;
+  d.replicas = replicaCount(replicas);
   changed();
   refreshKube(cluster);
 }
@@ -665,6 +772,7 @@ export function scaleDeployment(cluster: Resource, name: string, replicas: numbe
 export function setImage(cluster: Resource, name: string, container: string, image: string, ns = 'default') {
   const k = kubeOf(cluster);
   const d = findDeployment(k, name, ns);
+  if (!image.trim()) throw new Error('A container image is required.');
   const c = container === '*' ? d.template.containers[0] : d.template.containers.find((x) => x.name === container);
   if (!c) throw new Error(`error: unable to find container named "${container}"`);
   d.template = JSON.parse(JSON.stringify(d.template));
@@ -680,14 +788,6 @@ export function rolloutUndo(cluster: Resource, name: string, ns = 'default', toR
   const target = toRevision ? d.history.find((h) => h.revision === toRevision) : d.history[d.history.length - 2];
   if (!target) throw new Error(`error: unable to find specified revision ${toRevision} in history`);
   d.template = JSON.parse(JSON.stringify(target.template));
-  // reutiliza el RS antiguo
-  const rs = k.replicasets.find((r) => r.owner === name && r.meta.namespace === ns && r.hash === target.templateHash);
-  if (rs) {
-    d.revision += 1;
-    rs.revision = d.revision;
-    d.history = d.history.filter((h) => h.templateHash !== target.templateHash);
-    d.history.push({ ...target, revision: d.revision });
-  }
   changed();
   refreshKube(cluster);
 }
@@ -701,8 +801,8 @@ export function deleteObject(cluster: Resource, kind: string, name: string, ns =
     if (!d) throw nf('deployments.apps');
     k.deployments = k.deployments.filter((x) => x !== d);
     const rsNames = k.replicasets.filter((r) => r.owner === name && r.meta.namespace === ns).map((r) => r.meta.name);
-    k.replicasets = k.replicasets.filter((r) => !rsNames.includes(r.meta.name));
-    for (const p of k.pods.filter((p) => p.owner && rsNames.includes(p.owner.name))) {
+    k.replicasets = k.replicasets.filter((r) => r.meta.namespace !== ns || !rsNames.includes(r.meta.name));
+    for (const p of k.pods.filter((p) => p.meta.namespace === ns && p.owner && rsNames.includes(p.owner.name))) {
       p.status = 'Terminating';
       p.deleteAt = t(1500);
     }
@@ -712,6 +812,7 @@ export function deleteObject(cluster: Resource, kind: string, name: string, ns =
   if (['service', 'services', 'svc'].includes(lk)) {
     const sv = k.services.find((x) => x.meta.name === name && x.meta.namespace === ns);
     if (!sv) throw nf('services');
+    releasePublicIp(cluster, sv);
     k.services = k.services.filter((x) => x !== sv);
     changed();
     return `service "${name}" deleted`;
@@ -727,6 +828,10 @@ export function deleteObject(cluster: Resource, kind: string, name: string, ns =
   if (['namespace', 'namespaces', 'ns'].includes(lk)) {
     if (['default', 'kube-system', 'kube-public', 'kube-node-lease'].includes(name)) throw new Error(`Error from server (Forbidden): namespaces "${name}" is forbidden: this namespace may not be deleted`);
     if (!k.namespaces.some((n) => n.name === name)) throw nf('namespaces');
+    for (const svc of k.services.filter((x) => x.meta.namespace === name)) releasePublicIp(cluster, svc);
+    k.ingresses = k.ingresses.filter((x) => x.meta.namespace !== name);
+    k.hpas = k.hpas.filter((x) => x.meta.namespace !== name);
+    k.events = k.events.filter((x) => x.namespace !== name);
     k.namespaces = k.namespaces.filter((n) => n.name !== name);
     k.deployments = k.deployments.filter((x) => x.meta.namespace !== name);
     k.replicasets = k.replicasets.filter((x) => x.meta.namespace !== name);
@@ -747,6 +852,13 @@ export function deleteObject(cluster: Resource, kind: string, name: string, ns =
     changed();
     return `${isCm ? 'configmap' : 'secret'} "${name}" deleted`;
   }
+  if (['ing', 'ingress', 'ingresses', 'ingress.networking.k8s.io'].includes(lk)) {
+    const item = k.ingresses.find((x) => x.meta.name === name && x.meta.namespace === ns);
+    if (!item) throw nf('ingresses');
+    k.ingresses = k.ingresses.filter((x) => x !== item);
+    changed();
+    return `ingress.networking.k8s.io "${name}" deleted`;
+  }
   if (['hpa', 'horizontalpodautoscaler'].includes(lk)) {
     k.hpas = k.hpas.filter((h) => !(h.meta.name === name && h.meta.namespace === ns));
     changed();
@@ -755,15 +867,16 @@ export function deleteObject(cluster: Resource, kind: string, name: string, ns =
   throw new Error(`error: the server doesn't have a resource type "${kind}"`);
 }
 
-export function exposeDeployment(cluster: Resource, name: string, type: KService['type'], port: number, targetPort: number | undefined, ns = 'default', svcName?: string) {
+export function exposeDeployment(cluster: Resource, name: string, type: KService['type'], port: number, targetPort: number | string | undefined, ns = 'default', svcName?: string) {
   const k = kubeOf(cluster);
   const d = findDeployment(k, name, ns);
   const tp = targetPort ?? d.template.containers[0]?.ports?.[0]?.containerPort ?? port;
-  return applyObject(cluster, { apiVersion: 'v1', kind: 'Service', metadata: { name: svcName ?? name, namespace: ns, labels: d.meta.labels }, spec: { type, selector: d.selector, ports: [{ port, targetPort: tp, protocol: 'TCP' }] } });
+  return applyObject(cluster, { apiVersion: 'v1', kind: 'Service', metadata: { name: svcName ?? name, namespace: ns, labels: d.meta.labels }, spec: { type, selector: d.selector, ports: [{ port, targetPort: tp, protocol: 'TCP' }] } }, ns, true);
 }
 
 export function podLogs(cluster: Resource, pod: KPod, s: CloudState = getState()): string[] {
   const k = kubeOf(cluster);
+  if (!pod.containers[0]?.image) return ['Missing container image.'];
   if (pod.status === 'Pending' || pod.status === 'ContainerCreating') return [`Error from server (BadRequest): container "${pod.containers[0].name}" in pod "${pod.meta.name}" is waiting to start: ContainerCreating`];
   if (pod.status === 'ErrImagePull' || pod.status === 'ImagePullBackOff') return [`Error from server (BadRequest): container "${pod.containers[0].name}" in pod "${pod.meta.name}" is waiting to start: trying and failing to pull image`];
   if (pod.system) return [`I${new Date().toISOString()} 1 server.go:79] ${pod.containers[0].name} ready`];
@@ -771,37 +884,90 @@ export function podLogs(cluster: Resource, pod: KPod, s: CloudState = getState()
   if (!res.ok) return [];
   const pkg = { ...res.pkg!, env: { ...(res.pkg!.env ?? {}), ...envOf(pod.containers[0], k, pod.meta.namespace) } };
   const lines = startupLog(pkg);
-  const hits = s.events.filter((e) => e.kind === 'k8s' && e.detail === pod.meta.name).slice(-20);
+  const hits = s.events.filter((e) => e.kind === 'k8s' && e.resourceId === cluster.id && e.detail === pod.meta.name).slice(-20);
   for (const h of hits) lines.push(`${new Date(h.t).toISOString()} GET ${h.path ?? '/'} ${h.status}`);
   return lines;
 }
 
-/** Busca un servicio por IP externa y responde como lo haría el pod correspondiente. */
-export function serviceHttp(ip: string, port: number, path: string, s: CloudState = getState()): { handled: boolean; response?: HttpResponse; error?: string } {
-  for (const cluster of allClusters(s)) {
-    const k = kubeOf(cluster);
-    refreshKube(cluster, s);
-    const svc = k.services.find((sv) => sv.externalIP === ip);
-    if (!svc) continue;
-    const p = svc.ports.find((x) => x.port === port);
-    if (!p) return { handled: true, error: `curl: (28) Failed to connect to ${ip} port ${port} after 21039 ms: Timeout was reached` };
-    if (!clusterRunning(cluster)) return { handled: true, error: `curl: (28) Failed to connect to ${ip} port ${port} after 21039 ms: Timeout was reached` };
-    const pods = k.pods.filter((pod) => pod.meta.namespace === svc.meta.namespace && pod.status === 'Running' && labelsMatch(svc.selector, pod.meta.labels));
-    if (!pods.length) return { handled: true, error: `curl: (52) Empty reply from server\n# El servicio no tiene endpoints listos: ningún pod en estado Running coincide con el selector ${JSON.stringify(svc.selector)}.` };
-    const pod = pods[Math.floor(Math.random() * pods.length)];
-    const c = pod.containers[0];
-    const res = resolveImage(c.image, kubeletPrincipal(cluster), s);
-    if (!res.ok) return { handled: true, error: 'curl: (52) Empty reply from server' };
-    const env = { ...(res.pkg!.env ?? {}), ...envOf(c, k, pod.meta.namespace), HOSTNAME: pod.meta.name };
-    const pkg = { ...res.pkg!, env };
-    const listen = appListenPort(pkg);
-    if (listen !== p.targetPort) {
-      return { handled: true, error: `curl: (52) Empty reply from server\n# El servicio reenvía al puerto ${p.targetPort} del pod, pero la aplicación escucha en el ${listen}. Revisa targetPort.` };
+type ServicePort = KService['ports'][number];
+
+export function serviceEndpoints(k: KubeState, svc: KService, port: ServicePort) {
+  return k.pods.flatMap((pod) => {
+    if (pod.meta.namespace !== svc.meta.namespace || pod.status !== 'Running' || !labelsMatch(svc.selector, pod.meta.labels)) return [];
+    const matches = (p: NonNullable<KContainer['ports']>[number]) =>
+      (p.protocol ?? 'TCP') === port.protocol &&
+      (typeof port.targetPort === 'string' ? p.name === port.targetPort : p.containerPort === port.targetPort);
+    const container = pod.containers.find((c) => c.ports?.some(matches)) ?? pod.containers[0];
+    const target = typeof port.targetPort === 'number' ? port.targetPort : container?.ports?.find(matches)?.containerPort;
+    return target && container ? [{ pod, container, target }] : [];
+  });
+}
+
+export interface Probe {
+  response?: HttpResponse;
+  error?: string;
+  route?: string;
+}
+
+export function probeService(cluster: Resource, svc: KService, port: number, path: string, s = getState()): Probe {
+  if (!clusterRunning(cluster)) return { error: 'Start the cluster before testing traffic.' };
+  const k = kubeOf(cluster);
+  const p = svc.ports.find((x) => x.port === port && x.protocol === 'TCP');
+  if (!p) return { error: 'No TCP service port ' + port + '. Check the service ports.' };
+  const endpoints = serviceEndpoints(k, svc, p);
+  if (!endpoints.length) return { error: 'No ready endpoints. Check replicas, pod status, selector labels and named ports.' };
+  const { pod, container, target } = endpoints[Math.floor(Math.random() * endpoints.length)];
+  const route = `${svc.meta.namespace}/${svc.meta.name}:${port} → ${pod.meta.name}:${target}`;
+  const res = resolveImage(container.image, kubeletPrincipal(cluster), s);
+  if (!res.ok) return { route, error: res.message ?? 'Image unavailable.' };
+  const env = { ...res.pkg!.env, ...envOf(container, k, pod.meta.namespace), HOSTNAME: pod.meta.name };
+  const pkg = { ...res.pkg!, env };
+  const listen = appListenPort(pkg);
+  if (listen !== target) return { route, error: `The service targets port ${target}, but the application listens on ${listen}. Check targetPort.` };
+  const response = renderApp(pkg, path, env);
+  s.events.push({ t: Date.now(), kind: 'k8s', resourceId: cluster.id, status: response.status, detail: pod.meta.name, path });
+  changed();
+  return { route, response };
+}
+
+// This local HTTP router never performs DNS resolution or external requests.
+export function ingressHttp(cluster: Resource, ns: string, host: string, path: string): Probe {
+  const k = kubeOf(cluster);
+  const pathname = path.split(/[?#]/)[0];
+  const matches = [];
+  for (const ing of k.ingresses.filter((i) => i.meta.namespace === ns)) {
+    for (const rule of Array.isArray(ing.rules) ? ing.rules : []) {
+      if (rule?.host && String(rule.host).toLowerCase() !== host.toLowerCase()) continue;
+      for (const entry of Array.isArray(rule?.http?.paths) ? rule.http.paths : []) {
+        const exact = entry?.pathType === 'Exact';
+        const value = String(entry?.path ?? '/');
+        const prefix = value.replace(/\/$/, '');
+        if (exact ? pathname === value : pathname === prefix || pathname.startsWith(prefix + '/'))
+          matches.push({ length: exact ? value.length : prefix.length, exact, backend: entry?.backend?.service, name: ing.meta.name });
+      }
     }
-    const response = renderApp(pkg, path, env);
-    s.events.push({ t: Date.now(), kind: 'k8s', resourceId: cluster.id, status: response.status, detail: pod.meta.name, path });
-    changed();
-    return { handled: true, response };
+  }
+  const hit = matches.sort((a,b) => b.length - a.length || Number(b.exact) - Number(a.exact))[0];
+  if (!hit) return { error: 'No matching ingress. Check the namespace, host and path.' };
+  const svc = k.services.find((x) => x.meta.namespace === ns && x.meta.name === hit.backend?.name);
+  if (!svc) return { error: 'The backend service is missing in ' + ns + '.' };
+  const port = svc.ports.find((p) => p.protocol === 'TCP' && (hit.backend.port?.number === p.port ||
+    (p.name && hit.backend.port?.name === p.name)));
+  if (!port) return { error: 'The backend service has no matching TCP port.' };
+  const result = probeService(cluster, svc, port.port, path);
+  return { ...result, route: hit.name + ' → ' + (result.route ?? svc.meta.name) };
+}
+
+export function serviceHttp(ip: string, port: number, path: string, s: CloudState = getState()): Probe & { handled: boolean } {
+  for (const cluster of allClusters(s)) {
+    refreshKube(cluster, s);
+    const svc = kubeOf(cluster).services.find((sv) => sv.externalIP === ip);
+    if (!svc) continue;
+    if (!clusterRunning(cluster) || !svc.ports.some((p) => p.port === port && p.protocol === 'TCP'))
+      return { handled: true, error: `curl: (28) Failed to connect to ${ip} port ${port}: Timeout was reached` };
+    const result = probeService(cluster, svc, port, path, s);
+    if (result.error) result.error = 'curl: (52) Empty reply from server\n# ' + result.error;
+    return { handled: true, ...result };
   }
   return { handled: false };
 }

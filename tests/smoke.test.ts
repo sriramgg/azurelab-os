@@ -127,6 +127,23 @@ describe('contenedores', () => {
     expect(ip).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
     expect(await ok(`curl -s http://${ip}`)).toContain('Hola desde Azure Lab');
   });
+
+  it('keeps logs and traffic in the requested namespace and rejects duplicate creation', async () => {
+    await ok('az group create -n rg-routing -l westeurope -o none');
+    await ok('az aks create -g rg-routing -n aks-routing --node-count 1 --generate-ssh-keys -o none');
+    await ok('az aks get-credentials -g rg-routing -n aks-routing --overwrite-existing');
+    await ok('kubectl create namespace training');
+    await ok('kubectl create deployment web --image=nginx');
+    await ok('kubectl create deployment web --image=httpd --replicas=0 -n training');
+    await ok('kubectl rollout status deployment/web');
+    expect((await sh('kubectl logs deployment/web -n training')).code).not.toBe(0);
+    expect((await sh('kubectl create deployment web --image=httpd')).code).not.toBe(0);
+    await ok('kubectl expose deployment web --port=8080 --target-port=80');
+    expect(await ok('kubectl get services,endpoints')).toContain(':80');
+    expect(await ok('kubectl exec deployment/web -- curl http://web:8080/')).toContain('Welcome to nginx');
+    await ok('kubectl delete deployment web -n training');
+    expect(await ok('kubectl get deployment web')).toContain('1/1');
+  });
 });
 
 describe('Azure DevOps', () => {

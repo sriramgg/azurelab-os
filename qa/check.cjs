@@ -151,6 +151,7 @@ async function newPage(){
   await page.locator('[data-save=mirrored]').waitFor();
   await page.locator('.flyout .close-x').click();
   for (const [id,name] of Object.entries(names)){
+    if(process.env.AKS_ONLY && !['rg','aks'].includes(id))continue;
     if(exact && !['rg','vm'].includes(id))continue;
     if(process.env.FAST_ONLY && !['rg','vnet','storage','vm'].includes(id))continue;
     if(previous && id==='vm'){
@@ -166,6 +167,25 @@ async function newPage(){
     }
     try {await create(id,name);}
     catch(e){console.log('FAIL',id,e.message.slice(0,480),(await page.locator('main').innerText({timeout:1000}).catch(()=>'' )).slice(0,360));failures.push([id,e.message.slice(0,480)]);}
+  }
+  if (!exact && !process.env.FAST_ONLY && !process.env.PREVIOUS_DIST) {
+    const aks = read().resources.find(r=>r.name===names.aks);
+    await require('./kubernetes.cjs')(page,goto,aks.id);
+    checks.push('AKS pool, namespace, rollout recovery, logs, endpoints, port repair and ingress probes');
+    await page.close();await close();await launch();await newPage();
+    await goto('#/resource/'+encodeURIComponent(aks.id)+'/services?ns=training');
+    await page.locator('.aks-lab .tabs button').filter({hasText:'Ingresses'}).click();
+    await page.getByText('Test route',{exact:true}).click();
+    await page.getByText('Send GET',{exact:true}).click();
+    await page.getByText('HTTP 200',{exact:true}).waitFor();
+    for(const dir of [data,mirror]){
+      const k=read(dir).resources.find(r=>r.id===aks.id).data.k8s;
+      assert.equal(k.deployments.find(d=>d.meta.namespace==='training').replicas,3);
+      assert.ok(k.services.find(s=>s.meta.namespace==='training').externalIP);
+      assert.equal(k.ingresses.find(i=>i.meta.namespace==='training').meta.name,'web-route');
+    }
+    checks.push('AKS route still serves HTTP 200 after a server restart, with both copies verified');
+    if(process.env.AKS_ONLY)return;
   }
   if(exact){
     await page.locator('[title="Notifications"]').click();
