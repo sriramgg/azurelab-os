@@ -82,8 +82,10 @@ The Academy contains 13 levels, 43 lessons, 47 exercises and 13 quizzes. Each ex
 
 Open **inventory.json** in the mirror for a resource list. **nube.json** contains the simulated cloud and **academia.json** contains learning progress. The live copy follows deletions. Keep independent backups and never commit lab exports, recorded commands or secrets.
 
-## Project notes
+## Project maintenance
 
-This private learning project adapts [SalmeronDevZone/azure-lab](https://github.com/SalmeronDevZone/azure-lab/tree/9c8e65c3337e58e83041f5652e34d376c7aefbc7). Changes in this repository include local save verification, Windows startup, English interface work, managed identity handling and regression tests. See [source and attribution](docs/attribution.md) and the [changelog](CHANGELOG.md).
+[Sriram G G](https://github.com/sriramgg) maintains this edition of AzureLab OS. It builds on the [Azure Lab simulator](docs/attribution.md) and adds Windows startup checks, verified local backups, managed identity fixes and browser regression tests.
+
+[Release history](CHANGELOG.md) · [Test results](docs/testing.md) · [Source and licensing](docs/attribution.md)
 
 AzureLab OS is independent of Microsoft. Microsoft Azure and Azure DevOps are trademarks of Microsoft.
