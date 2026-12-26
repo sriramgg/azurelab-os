@@ -12,8 +12,9 @@ function context(tags:Record<string,string>, location='westeurope', status:Activ
 }
 describe('Level 1 English guidance and existing saves',()=>{
   it('accepts English and legacy tags without modifying saved data',()=>{
-    for (const tags of [{environment:'learning'},{entorno:'aprendizaje'}]) {
-      const c=context(tags as Record<string,string>);
+    const examples: Record<string,string>[] = [{environment:'learning'},{entorno:'aprendizaje'}];
+    for (const tags of examples) {
+      const c=context(tags);
       expect(steps.every(step=>step.check(c)===true)).toBe(true);
       expect(c.rg('rg-nivel1')?.tags).toEqual(tags);
     }
