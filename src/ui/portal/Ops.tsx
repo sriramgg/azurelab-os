@@ -259,7 +259,7 @@ function NewDiagnostic({ resourceId }: { resourceId: string }) {
           <Checkbox checked={metrics} onChange={setMetrics} label="AllMetrics" />
         </Field>
         <Field label="Send to Log Analytics workspace" required>
-          <Select value={w} onChange={setW} options={[{ value: '', label: 'Selecciona...' }, ...ws.map((x) => ({ value: x.id, label: x.name }))]} />
+          <Select value={w} onChange={setW} options={[{ value: '', label: 'Select...' }, ...ws.map((x) => ({ value: x.id, label: x.name }))]} />
         </Field>
         <CliBox cmd={cliText(args)} />
       </div>

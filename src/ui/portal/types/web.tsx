@@ -84,7 +84,7 @@ function KuduFiles({ r }: { r: Resource }) {
             .filter((x) => x.kind === 'secreto')
             .map((x) => `${x.path} (${x.why})`)
             .join(' · ')}
-          . Anyone with access to Kudu or the package can read them. Exclute them from the package, re-deploy and consider the secrets they contained compromised. <a href="#/academy/ficheros">File guide</a>
+          . Anyone with access to Kudu or the package can read them. Exclude them from the package, re-deploy and consider the secrets they contained compromised. <a href="#/academy/ficheros">File guide</a>
         </Callout>
       ) : names.length ? (
         <Callout kind="ok">The package does not contain known sensitive files (.env, private keys, local.settings.json, .git...).</Callout>

@@ -183,7 +183,7 @@ function AccessPolicies({ r }: { r: Resource }) {
       <h3 className="section-title">Create an access policy</h3>
       <div style={{ maxWidth: 760 }}>
         <Field label="Principal">
-          <Select value={who} onChange={setWho} options={[{ value: '', label: 'Selecciona...' }, ...candidates.map((c) => ({ value: c.id, label: c.label }))]} />
+          <Select value={who} onChange={setWho} options={[{ value: '', label: 'Select...' }, ...candidates.map((c) => ({ value: c.id, label: c.label }))]} />
         </Field>
         <Field label="Secret permissions">
           <div className="row wrap">

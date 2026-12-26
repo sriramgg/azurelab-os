@@ -1356,7 +1356,7 @@ function PipelineEditor({ p, plId }: { p: DevOpsProject; plId: string }) {
                   ))}
                 </div>
               ))}
-              {Object.keys(result.c.templates).length ? <div className="small" style={{ marginTop: 6 }}>Plantillas: {Object.keys(result.c.templates).map((t) => <span key={t} className="mono">/{t} </span>)}</div> : null}
+              {Object.keys(result.c.templates).length ? <div className="small" style={{ marginTop: 6 }}>Templates: {Object.keys(result.c.templates).map((t) => <span key={t} className="mono">/{t} </span>)}</div> : null}
               <div style={{ marginTop: 8 }}>
                 <a onClick={() => setShowFull(!showFull)}>{showFull ? 'Hide the complete YAML' : 'See the complete YAML (expanded plants)'}</a>
               </div>

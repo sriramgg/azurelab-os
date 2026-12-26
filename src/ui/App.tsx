@@ -42,7 +42,7 @@ function Onboarding() {
           A local Azure simulator with a portal, Cloud Shell (Bash + Azure CLI, kubectl, Terraform, Git, Docker), Azure DevOps and 13 learning levels with automatically checked labs. Your data is saved locally, with Docker persistence when available. No Azure subscription or charges.
         </p>
         <Field stack label="What is your name?" help="Your name is used to create a simulated Microsoft Entra ID user and tenant.">
-          <TextInput value={name} onChange={setName} placeholder="Ana García" autoFocus onEnter={start} />
+          <TextInput value={name} onChange={setName} placeholder="Alex Morgan" autoFocus onEnter={start} />
         </Field>
         <Field stack label="Theme">
           <Radio
