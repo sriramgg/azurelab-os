@@ -419,6 +419,8 @@ export interface ServiceConnection {
 }
 
 export interface DevOpsEnvironment {
+  /** Block new deployments, including stages waiting for approval. Absent means disabled. */
+  deploymentFreeze?: boolean;
   pipelineIds?: string[];
   id: string;
   name: string;

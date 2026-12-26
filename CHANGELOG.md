@@ -1,5 +1,13 @@
 # Changelog
 
+## Academy and advanced checks
+
+- Aligned Level 1 English tag instructions and validation; existing `rg-nivel1` groups with the legacy tag remain valid. No data migration is needed.
+- Added a searchable Academy lab finder with progress filtering and lock status.
+- Added adjustable HTTP probe periods and failure thresholds in the AKS workload configuration.
+- Added DevOps environment deployment freezes, branch-ref validation and a saved-checks preview.
+- Added regression and browser test coverage for these workflows.
+
 ## 3.3.0 · 18 December 2026
 
 - Added [guided exercises](docs/advanced-lab.md) for private connectivity, HTTP routing, AKS diagnostics and recovery.

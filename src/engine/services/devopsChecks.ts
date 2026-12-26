@@ -9,7 +9,7 @@ export function canUse(resource: { pipelineIds?: string[] }, pipeline: Pipeline)
 export function parseBranches(input: string) {
   const refs = input.split(',').map(x => x.trim());
   for (const ref of refs) {
-    if (!/^refs\/heads\/[\w.-]+(?:\/[\w.-]+)*$/.test(ref) || ref.includes('..') || ref.endsWith('.')) {
+    if (!/^refs\/heads\/[\w.-]+(?:\/[\w.-]+)*$/.test(ref) || ref.includes('..') || ref.slice('refs/heads/'.length).split('/').some(part => part.startsWith('.') || part.endsWith('.') || part.endsWith('.lock'))) {
       throw new Error('Enter full branch names such as refs/heads/main, separated by commas. Wildcards are not supported.');
     }
   }
@@ -18,10 +18,14 @@ export function parseBranches(input: string) {
 
 export function deploymentBlock(project: DevOpsProject, pipeline: Pipeline, source: string, env: DevOpsEnvironment) {
   if (!canUse(env, pipeline)) return `Pipeline permissions: ${pipeline.name} is not authorized for environment ${env.name}.`;
+  if (env.deploymentFreeze) return `Deployment freeze: deployments to ${env.name} are temporarily blocked.`;
   if (env.allowedBranches && !env.allowedBranches.includes(source)) {
     return `Branch control: ${source} cannot deploy to ${env.name}. Allowed branches: ${env.allowedBranches.join(', ')}.`;
   }
   const repo = project.repos.find(r => r.id === pipeline.repoId);
+  if (env.allowedBranches && (!repo || !Object.hasOwn(repo.branches, source.replace(/^refs\/heads\//, '')))) {
+    return `Branch control: ${source} does not exist in the pipeline repository.`;
+  }
   if (env.requireProtection && (!repo || !branchProtected(repo, source.replace(/^refs\/heads\//, '')))) {
     return `Branch control: ${source} needs a branch policy before it can deploy to ${env.name}.`;
   }

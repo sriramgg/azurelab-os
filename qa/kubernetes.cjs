@@ -47,8 +47,14 @@ module.exports = async function kubernetes(page, goto, id) {
   await click('Probes');
   await field('readiness').fill('/');
   await field('liveness').fill('/');
+  await field('period').fill('8');
+  await field('threshold').fill('2');
   await submit('Probes');
   await see('3/3');
+  await click('Probes');
+  assert.equal(await field('period').inputValue(),'8');
+  assert.equal(await field('threshold').inputValue(),'2');
+  await submit('Probes');
   await tab('Events');
   await see('Pulled');
   await tab('Pods');

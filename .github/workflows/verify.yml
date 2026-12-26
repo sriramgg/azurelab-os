@@ -3,7 +3,7 @@ name: Verify
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, academy-advanced-qa]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.62.1
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - run: npm run test:devops
       - name: Reproduce managed identity deployment
         run: npm run test:browser
         env:

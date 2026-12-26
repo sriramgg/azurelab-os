@@ -413,10 +413,13 @@ function checkHealth(k:KubeState,pod:KPod,cluster:Resource,s:CloudState) {
   return dirty;
 }
 
-export function updateChecks(cluster:Resource,d:KDeployment,port:number,readiness:string,liveness:string) {
+export function updateChecks(cluster:Resource,d:KDeployment,port:number,readiness:string,liveness:string,periodSeconds=5,failureThreshold=3) {
+  if (!Number.isInteger(periodSeconds) || periodSeconds<1 || periodSeconds>300 || !Number.isInteger(failureThreshold) || failureThreshold<1 || failureThreshold>10) {
+    throw new Error('Probe period must be 1–300 seconds and failure threshold must be 1–10.');
+  }
   const next=structuredClone(d.template);
   const container=next.containers[0];
-  const build=(path:string)=>path?healthSpec({httpGet:{port,path}}):undefined;
+  const build=(path:string)=>path?healthSpec({httpGet:{port,path},periodSeconds,failureThreshold}):undefined;
   container.readinessProbe=build(readiness);
   container.livenessProbe=build(liveness);
   d.template=next;

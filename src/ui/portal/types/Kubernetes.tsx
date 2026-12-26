@@ -109,7 +109,7 @@ function Deployments({r, ns}: Scoped) {
       {(action === 'Deploy' || selected) && <Editor key={action+uid} title={action + ' ' + (selected?.meta.name ?? 'workload')} submit={action} close={() => edit()} save={(v) => {
         if (!selected) createDeployment(r,v('name'),v('image'),Number(v('replicas')),ns,Number(v('port')));
         else if (action==='Autoscale') autoscale(r,selected,+v('min'),+v('max'),+v('cpu'),+v('demand'));
-        else if (action==='Probes') updateChecks(r,selected,+v('port'),v('readiness'),v('liveness'));
+        else if (action==='Probes') updateChecks(r,selected,+v('port'),v('readiness'),v('liveness'),+v('period'),+v('threshold'));
         else if (action === 'Scale') scaleDeployment(r, selected.meta.name, Number(v('replicas')), ns);
         else if (action === 'Update image') setImage(r, selected.meta.name, v('container'),v('image'),ns);
         else rolloutUndo(r, selected.meta.name, ns, Number(v('revision')));
@@ -125,7 +125,9 @@ function Deployments({r, ns}: Scoped) {
           <label>HTTP probe port<input className="input" type="number" min="1" max="65535" name="port" required defaultValue={first.readinessProbe?.httpGet.port ?? first.livenessProbe?.httpGet.port ?? first.ports?.[0]?.containerPort ?? 80}/></label>
           <label>Readiness path<input className="input" name="readiness" placeholder="/" defaultValue={first.readinessProbe?.httpGet.path}/></label>
           <label>Liveness path<input className="input" name="liveness" placeholder="/" defaultValue={first.livenessProbe?.httpGet.path}/></label>
-          <p>Leave a path blank to disable its check. A pod must pass readiness to serve traffic. Three consecutive liveness failures restart its first container. Watch Events for details.</p>
+          <label>Probe period (seconds)<input className="input" name="period" type="number" min="1" max="300" required defaultValue={first.readinessProbe?.periodSeconds ?? first.livenessProbe?.periodSeconds ?? 5}/></label>
+          <label>Failure threshold<input className="input" name="threshold" type="number" min="1" max="10" required defaultValue={first.readinessProbe?.failureThreshold ?? first.livenessProbe?.failureThreshold ?? 3}/></label>
+          <p>Leave a path blank to disable its check. Both enabled probes use the selected timing. Readiness controls service traffic; repeated liveness failures restart the first container. Watch Events for details.</p>
         </>}
         {!selected && <Name value="web"/>}
         {selected && action === 'Update image' && <label>Container<select className="select" name="container">{selected.template.containers.map((c) => <option key={c.name}>{c.name}</option>)}</select></label>}

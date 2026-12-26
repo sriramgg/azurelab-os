@@ -59,6 +59,35 @@ export function Markdown({ md, className = 'lesson' }: { md: string; className?:
 
 // ---------------------------------------------------------------- panel principal
 
+function LabFinder() {
+  const progress = useAcademy();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const results = LEVELS.flatMap(level => level.exercises.map(ex => ({ level, ex }))).filter(({level, ex}) => {
+    const words = [level.title, ...level.skills, ex.title, ex.summary, ...ex.steps.map(step => step.title)].join(' ').toLowerCase();
+    return terms.every(term => words.includes(term)) &&
+      (filter === 'all' || (filter === 'completed' ? !!progress.done[ex.id] : !progress.done[ex.id]));
+  });
+  return <section className="page" aria-label="Lab finder">
+    <h2>Find a lab</h2>
+    <div className="row wrap" style={{gap: 12}}>
+      <label style={{flex:1}}>Search labs<input className="input" type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Kubernetes, networking, pipelines…"/></label>
+      <label>Progress<select className="select" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All labs</option><option value="remaining">Not completed</option><option value="completed">Completed</option></select></label>
+    </div>
+    {(query.trim() || filter !== 'all') && <>
+      <p role="status">{results.length} matching labs</p>
+      <div className="file-tree">{results.map(({level,ex}) => {
+        const unlocked = levelUnlocked(level);
+        return <div key={ex.id} className="file-row" style={{flexWrap:'wrap'}}>
+          <div style={{flex:1}}>{unlocked ? <a href={`#/academy/level/${level.id}/exercise/${ex.id}`}>{ex.title}</a> : <strong>{ex.title}</strong>}<div className="muted small">Level {level.id} · {ex.summary}</div></div>
+          <span className="muted small">{progress.done[ex.id] ? 'Completed' : unlocked ? `${progress.steps[ex.id]?.length ?? 0}/${ex.steps.length} steps` : 'Locked'}</span>
+        </div>;
+      })}</div>
+    </>}
+  </section>;
+}
+
 function Dashboard() {
   useAcademy();
   useCloud();
@@ -102,6 +131,7 @@ function Dashboard() {
           </a>
         </div>
       </div>
+      <LabFinder />
       <div className="levels">
         {LEVELS.map((l) => {
           const st = levelStats(l);

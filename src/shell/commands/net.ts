@@ -427,7 +427,7 @@ const ssh: CommandDef = {
       return 1;
     }
     const img = vm.data?.image;
-    const banner = `Welcome to ${img?.distro ?? 'Ubuntu 22.04.5 LTS'} (GNU/Linux 6.5.0-1025-azure x86_64)\n\n * Documentation:  https://help.ubuntu.com\n * Management:     https://landscape.canonical.com\n * Support:        https://ubuntu.com/pro\n\n  System information as of ${new Date().toUTCString()}\n\n  System load:  0.08              Processes:             112\n  Usage of /:   5.4% of 28.89GB   Users logged in:       0\n  Memory usage: 31%               IPv4 address for eth0: ${vmNetworkInfo(vm, s).privateIp}\n\nLast login: ${new Date(Date.now() - 3600000).toUTCString()} from ${r.ip === vmNetworkInfo(vm, s).privateIp ? '10.0.0.5' : '20.31.118.42'}\n${C.dim('(Estás dentro de la VM simulada. Escribe "exit" para volver al Cloud Shell.)')}`;
+    const banner = `Welcome to ${img?.distro ?? 'Ubuntu 22.04.5 LTS'} (GNU/Linux 6.5.0-1025-azure x86_64)\n\n * Documentation:  https://help.ubuntu.com\n * Management:     https://landscape.canonical.com\n * Support:        https://ubuntu.com/pro\n\n  System information as of ${new Date().toUTCString()}\n\n  System load:  0.08              Processes:             112\n  Usage of /:   5.4% of 28.89GB   Users logged in:       0\n  Memory usage: 31%               IPv4 address for eth0: ${vmNetworkInfo(vm, s).privateIp}\n\nLast login: ${new Date(Date.now() - 3600000).toUTCString()} from ${r.ip === vmNetworkInfo(vm, s).privateIp ? '10.0.0.5' : '20.31.118.42'}\n${C.dim('(You are inside the simulated VM. Type "exit" to return to Cloud Shell.)')}`;
     ctx.sess.ui.enterSession(vmSess, banner);
     return 0;
   },

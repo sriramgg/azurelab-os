@@ -320,6 +320,11 @@ async function more() {
   await page.locator('.blade-body input[type=text],.blade-body input.input').nth(1).fill('qa-edited');
   await page.locator('.blade-body .btn-row .primary').first().click();
   await untilDisk(s=>s.resources.find(x=>x.name==='vm-lab').tags?.environment==='qa-edited','Existing VM tag edited and saved');
+  await goto('#/academy');
+  await page.getByRole('searchbox',{name:'Search labs'}).fill('resource group');
+  await page.getByRole('link',{name:'Create your first resource group in the portal',exact:true}).waitFor();
+  await page.getByRole('searchbox',{name:'Search labs'}).fill('no-such-lab-qa');
+  await page.getByRole('status').filter({hasText:'0 matching labs'}).waitFor();
   await goto('#/academy/level/1/lesson/l1-nube');
   await page.locator('main .btn-row .btn.primary').last().click();
   await untilDisk(s=>s.lessons['l1-nube'],'Lesson completion synced to academia.json','academia.json');

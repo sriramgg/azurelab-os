@@ -1,6 +1,17 @@
 // Niveles 1 y 2: fundamentos de Azure, portal, Cloud Shell, Azure CLI y Bash.
 import type { Level } from '../types';
 import { rgCheck } from './helpers';
+import type { CheckCtx } from '../checks';
+
+// Preserve the original group name: later exercises use it as a dependency.
+function learningTag(c: CheckCtx): boolean {
+  const group = c.rg('rg-nivel1');
+  if (!group || group.location.toLowerCase() !== 'westeurope') return false;
+  const tags = group.tags ?? {};
+  // An explicit English tag takes precedence over the legacy tag.
+  return tags.environment !== undefined ? tags.environment.toLowerCase() === 'learning' : tags.entorno?.toLowerCase() === 'aprendizaje';
+}
+
 
 export const LEVEL1: Level = {
   id: 1,
@@ -25,11 +36,11 @@ export const LEVEL1: Level = {
 
 ## IaaS, PaaS and SaaS
 
-| Modelo | You manage. | Azure gestiona | Example: |
+| Model | You manage | Azure manages | Example |
 | --- | --- | --- | --- |
-| **IaaS** (infrastructure) | SO, patches, software, data | Hardware, network, virtualization | Virtual machines |
-| **PaaS** (plataforma) | Your code and your data | Everything else | App Service, Azure SQL |
-| **SaaS** (software) | Only use and data | Todo | Microsoft 365 |
+| **IaaS** (infrastructure) | OS, patches, software, data | Hardware, network, virtualization | Virtual machines |
+| **PaaS** (platform) | Your code and your data | Everything else | App Service, Azure SQL |
+| **SaaS** (software) | Only use and data | Everything else | Microsoft 365 |
 
 The more "up" you go (IaaS → PaaS → SaaS), the less operational work you have, in exchange for less control. A good engineer DevOps chooses the right level for each piece.
 
@@ -47,14 +58,14 @@ A **region** is a geographic location with one or more data centres (e.g. *West 
       id: 'l1-jerarquia',
       title: 'Azure hierarchy: tenant, subscriptions and resource groups',
       minutes: 7,
-      body: `Everything in Azure is organized into levels. Understanding them is key to security (licences are inherited**) and costs.
+      body: `Everything in Azure is organized into levels. Understanding them is key to security (access permissions are inherited) and costs.
 
 \`\`\`
 Microsoft Entra ID tenant  (users, groups and applications)
 └── Management groups  (optional groups of subscriptions)
     └── Subscription  (billing and access boundary)
         └── Resource group  (related resources)
-            └── Recurso          (VM, cuenta de almacenamiento, web app...)
+            └── Resource         (VM, storage account, web app...)
 \`\`\`
 
 ## Tenant
@@ -85,7 +96,7 @@ Each resource has a unique **identifier** with this form:
 
 ## Tags
 
-Pairs \`nombre=valor\` that you add to groups and resources to organize them: \`entorno=prod\`, \`proyecto=tienda\`, \`centroCoste=marketing\`. They are used to filter, to distribute the invoice and in government directives.
+Pairs \`key=value\` that you add to groups and resources to organize them: \`environment=prod\`, \`project=store\`, \`costCenter=marketing\`. They are used to filter, to distribute the invoice and in government directives.
 
 > **Names convention**: in Azure it is common to use prefixes by type: \`rg-\` (resource group), \`vm-\`, \`vnet-\`, \`st\` (storage, without scripts), \`app-\`, \`kv-\`...It helps a lot when there are hundreds of resources.`,
     },
@@ -121,7 +132,7 @@ You don't need to memorize anything:
 az --help
 az group --help
 az group create --help
-az find "crear máquina virtual"
+az find "create virtual machine"
 \`\`\`
 
 ## Output formats
@@ -134,14 +145,14 @@ az group list -o tsv
 az account show -o yaml
 \`\`\`
 
-## Consultations with --query (JMESPAH)
+## Consultations with --query (JMESPath)
 
 \`--query\` filters and transforms JSON **before** displaying it.
 
 \`\`\`bash
 az account show --query name -o tsv
 az group list --query "[].name" -o tsv
-az group list --query "[?location=='westeurope'].{Nombre:name, Region:location}" -o table
+az group list --query "[?location=='westeurope'].{Name:name, Region:location}" -o table
 \`\`\`
 
 - \`[]\` runs a list, \`.name\` takes a field.
@@ -156,7 +167,7 @@ az account list -o table
 az account set --subscription "Azure Lab - Production"
 \`\`\`
 
-> **Truco**: Press \`Tab\` to autocomplete groups, commands and parameters of \`az\`, and \`↑\` to recover previous commands.`,
+> **Tip**: Press \`Tab\` to autocomplete groups, commands and parameters of \`az\`, and \`↑\` to recover previous commands.`,
     },
   ],
   exercises: [
@@ -178,25 +189,25 @@ az account set --subscription "Azure Lab - Production"
         {
           id: 'tag',
           title: 'Adds environment tag = learning',
-          detail: 'Opens resource group → **Tags** → name `entorno`, value `aprendizaje` → **Apply**.',
-          check: (c) => (c.rg('rg-nivel1')?.tags?.entorno?.toLowerCase() === 'aprendizaje' ? true : 'The entorno=aprendizaje tag is not yet in rg-nivel1.'),
+          detail: 'Open resource group → **Tags** → name `environment`, value `learning` → **Apply**. Existing labs with `entorno=aprendizaje` are still accepted.',
+          check: (c) => (learningTag(c) ? true : 'Add environment=learning to rg-nivel1 in West Europe.'),
         },
         {
           id: 'activity',
           title: 'Check the activity log of the group',
-          detail: 'In the resource group opens **Activity record**: you will see who created the group and who changed the tags. Then return to **General information** and open the **JSONVista**.',
+          detail: 'In the resource group, open **Activity log** to review the operations. Return to **Overview** and open **JSON view**.',
           hint: 'This step is completed when the group has its operations registered and already carries the label.',
-          check: (c) => c.s.activityLog.some((e) => e.resourceId.toLowerCase().endsWith('/resourcegroups/rg-nivel1')) && c.rg('rg-nivel1')?.tags?.entorno?.toLowerCase() === 'aprendizaje',
+          check: (c) => learningTag(c) && c.s.activityLog.some((e) => e.status === 'Succeeded' && e.resourceId.toLowerCase() === c.rg('rg-nivel1')?.id.toLowerCase()),
         },
       ],
       solution: `1. **Resource groups** → **Create** → name \`rg-nivel1\`, region *West Europe* → **Review and create** → **Create**.
-2. In group → **Tags** → \`entorno\` = \`aprendizaje\` → **Apply**.
-3. **Activity record** shows "Create or update resource group" and "Update resource group tags".
+2. In group → **Tags** → \`environment\` = \`learning\` → **Apply**.
+3. **Activity log** shows "Create or update resource group" and "Update resource group tags".
 
 In the *Review and Create* tab of the wizard you will see the equivalent command:
 
 \`\`\`bash
-az group create -n rg-nivel1 -l westeurope --tags entorno=aprendizaje
+az group create -n rg-nivel1 -l westeurope --tags environment=learning
 \`\`\``,
       wrapUp: 'Note that the portal wizard shows you the equivalent Azure CLI command: the portal and the CLI speak with the same API (Azure Resource Manager).',
     },

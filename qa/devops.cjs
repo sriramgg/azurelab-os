@@ -75,7 +75,12 @@ async function sizes(name) {
   await role('checkbox','Require branch protection').check();
   await toggle('Require approval');
   await sizes('checks');
+  await toggle('Deployment freeze');
   await click('Save checks');
+  await page.getByText(/Deployment freeze: deployments to production/).first().waitFor();
+  await toggle('Deployment freeze');
+  await click('Save checks');
+  await text('Approval required');
   await link('Settings');
   await toggle('Disable implied YAML CI trigger');
   await toggle('Allow only parameters at queue time');
@@ -124,6 +129,7 @@ async function sizes(name) {
   await text('1 of 1 default branches protected');
   await link('Approvals and checks');
   assert.equal(await role('switch','Require approval').getAttribute('aria-checked'),'true');
+  assert.equal(await role('switch','Deployment freeze').getAttribute('aria-checked'),'false');
   assert.equal(await role('textbox','Allowed branches').inputValue(),'refs/heads/main');
   await link('Service connections');
   await click('New service connection');

@@ -199,3 +199,21 @@ describe('AKS autoscaling and probe failures',()=>{
     expect(deploymentPods(k,d,true).filter(readyPod)).toHaveLength(1);
   });
 });
+
+it('configures HTTP probe timing and leaves the template unchanged on invalid input', () => {
+  const d=k.deployments[0];
+  updateChecks(cluster,d,80,'/','/bad',8,2);
+  expect(d.template.containers[0].livenessProbe).toMatchObject({periodSeconds:8,failureThreshold:2});
+  expect(d.template.containers[0].readinessProbe).toMatchObject({periodSeconds:8,failureThreshold:2});
+  const snapshot=structuredClone(d.template);
+  for(const [period, threshold] of [[0,2],[301,2],[5,0],[5,11],[1.5,2]]) {
+    expect(()=>updateChecks(cluster,d,80,'/','/',period,threshold)).toThrow(/Probe period/);
+    expect(d.template).toEqual(snapshot);
+  }
+  advance();
+  const pod=deploymentPods(k,d,true)[0];
+  expect(pod.checks?.liveness?.failures).toBe(1);
+  pod.checks!.liveness!.next=0;
+  refreshKube(cluster);
+  expect(pod.restarts).toBe(1);
+});

@@ -1,7 +1,7 @@
 import { useSyncExternalStore, useState, type ReactNode } from 'react';
 import type { DevOpsProject, DevOpsEnvironment, DevOpsRepo } from '../../engine/types';
 import { changed, checkpoint, getState } from '../../engine/store';
-import { parseBranches } from '../../engine/services/devopsChecks';
+import { deploymentBlock, parseBranches } from '../../engine/services/devopsChecks';
 import { branchProtected } from '../../engine/services/devops';
 import { useRoute } from '../hooks';
 import { setUi } from '../uiStore';
@@ -111,6 +111,7 @@ function Triggers({p}: Props) {
 
 function EnvironmentChecks({env, p}: Props & {env: DevOpsEnvironment}) {
   const [approval,setApproval] = useState(env.requireApproval);
+  const [freeze,setFreeze] = useState(!!env.deploymentFreeze);
   const [branch,setBranch] = useState(!!env.allowedBranches);
   const [refs,setRefs] = useState(env.allowedBranches?.join(', ') ?? 'refs/heads/main');
   const [protectedOnly,setProtected] = useState(!!env.requireProtection);
@@ -121,6 +122,7 @@ function EnvironmentChecks({env, p}: Props & {env: DevOpsEnvironment}) {
       env.allowedBranches = allowed;
       env.requireProtection = branch && protectedOnly;
       env.requireApproval = approval;
+      env.deploymentFreeze = freeze;
       env.approvers = approval ? (env.approvers.length ? env.approvers : [getState().me.displayName]) : [];
       setError('');
       saveSettings();
@@ -129,6 +131,7 @@ function EnvironmentChecks({env, p}: Props & {env: DevOpsEnvironment}) {
   return <>
     <section className="az-panel">
       <h2>Pre-deployment checks</h2>
+      <Switch title="Deployment freeze" help="Block new deployments to this environment, including stages waiting for approval. Already running jobs are not interrupted." on={freeze} update={setFreeze}/>
       <Switch title="Branch control" help="Only the listed Git branches can deploy. The stage fails before approval if a branch is blocked." on={branch} update={v=>{setBranch(v);setError('');}}/>
       {branch && <div className="az-inset">
         <label><b>Allowed branches</b>
@@ -142,6 +145,14 @@ function EnvironmentChecks({env, p}: Props & {env: DevOpsEnvironment}) {
       {approval && <p>Approver · {env.approvers.join(', ') || getState().me.displayName}</p>}
       {error && <p role="alert" className="az-error">{error}</p>}
       <button className="btn primary" onClick={apply}>Save checks</button>
+    </section>
+    <section className="az-panel"><h2>Saved checks preview</h2>
+      <p>Save changes, then review the result for each pipeline's current branches.</p>
+      {p.pipelines.flatMap(pl => Object.keys(p.repos.find(r=>r.id===pl.repoId)?.branches ?? {}).map(name => {
+        const source = 'refs/heads/'+name;
+        const reason = deploymentBlock(p,pl,source,env);
+        return <div className="az-line" key={pl.id+'/'+name}><span><b>{pl.name}</b><br/><code>{source}</code></span><span>{reason ?? (env.requireApproval ? 'Approval required' : 'Allowed')}</span></div>;
+      }))}
     </section>
     <div className="az-note"><Icon name="info"/> <span>Checks belong to the environment. Editing the pipeline YAML does not remove them. Review <a href={projectUrl(p)+'/settings/permissions?resource=env-'+env.id}>pipeline permissions</a> to limit access.</span></div>
   </>;

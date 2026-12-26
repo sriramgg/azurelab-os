@@ -227,3 +227,30 @@ describe('Boards y Repos: elementos de trabajo vinculados', () => {
     repo.policies = null;
   });
 });
+
+describe('Environment release controls', () => {
+  it('validates full branch refs and rejects invalid Git names', () => {
+    expect(parseBranches('refs/heads/main, refs/heads/release/v1, refs/heads/main')).toEqual(['refs/heads/main','refs/heads/release/v1']);
+    for (const value of ['main','refs/heads/a..b','refs/heads/.hidden','refs/heads/a.lock','refs/heads/a/','refs/heads/*','refs/heads/main,']) {
+      expect(()=>parseBranches(value)).toThrow(/Enter full branch names/);
+    }
+  });
+  it('blocks frozen environments and restores deployments when unfrozen', async () => {
+    const project = startReleaseLab('Test learner');
+    const pipeline = project.pipelines[0];
+    const env = project.environments[0];
+    expect(deploymentBlock(project,pipeline,'refs/heads/main',env)).toBeUndefined();
+    env.allowedBranches = ['refs/heads/main','refs/heads/missing'];
+    expect(deploymentBlock(project,pipeline,'refs/heads/missing',env)).toMatch(/does not exist/);
+    expect(deploymentBlock(project,pipeline,'refs/heads/feature/banner',env)).toMatch(/Branch control/);
+    env.deploymentFreeze = true;
+    const frozen = await waitRun(queueRun(project,pipeline,'main','manual','Test learner'));
+    expect(frozen.status).toBe('failed');
+    expect(frozen.error).toMatch(/Deployment freeze/);
+    expect(env.deployments).toHaveLength(0);
+    env.deploymentFreeze = false;
+    const allowed = await waitRun(queueRun(project,pipeline,'main','manual','Test learner'));
+    expect(allowed.status).toBe('succeeded');
+  });
+});
+import { parseBranches, deploymentBlock, startReleaseLab } from '../src/engine/services/devopsChecks';
