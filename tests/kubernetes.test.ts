@@ -202,14 +202,16 @@ describe('AKS autoscaling and probe failures',()=>{
 
 it('configures HTTP probe timing and leaves the template unchanged on invalid input', () => {
   const d=k.deployments[0];
-  updateChecks(cluster,d,80,'/','/bad',8,2);
-  expect(d.template.containers[0].livenessProbe).toMatchObject({periodSeconds:8,failureThreshold:2});
-  expect(d.template.containers[0].readinessProbe).toMatchObject({periodSeconds:8,failureThreshold:2});
+  updateChecks(cluster,d,80,'/','/bad',8,4,12,2);
+  expect(d.template.containers[0].livenessProbe).toMatchObject({periodSeconds:12,failureThreshold:2});
+  expect(d.template.containers[0].readinessProbe).toMatchObject({periodSeconds:8,failureThreshold:4});
   const snapshot=structuredClone(d.template);
   for(const [period, threshold] of [[0,2],[301,2],[5,0],[5,11],[1.5,2]]) {
     expect(()=>updateChecks(cluster,d,80,'/','/',period,threshold)).toThrow(/Probe period/);
     expect(d.template).toEqual(snapshot);
   }
+  expect(()=>updateChecks(cluster,d,80,'/','/',8,4,301,2)).toThrow(/Probe period/);
+  expect(d.template).toEqual(snapshot);
   advance();
   const pod=deploymentPods(k,d,true)[0];
   expect(pod.checks?.liveness?.failures).toBe(1);

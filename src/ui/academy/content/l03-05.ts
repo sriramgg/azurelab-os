@@ -66,17 +66,17 @@ az storage account create -n <name> -g rg-nivel3 -l westeurope --sku Standard_LR
       body: `The blobs are saved within **containers** (similar to first-level folders):
 
 \`\`\`
-cuenta (stweb01) → contenedor (imagenes) → blob (logo.png)
+account (stweb01) → container (imagenes) → blob (logo.png)
 https://stweb01.blob.core.windows.net/imagenes/logo.png
 \`\`\`
 
 ## Core operations
 
 \`\`\`bash
-az storage container create --account-name <cuenta> -n imagenes --auth-mode login
-az storage blob upload --account-name <cuenta> -c imagenes -f logo.png -n logo.png --auth-mode login
-az storage blob list --account-name <cuenta> -c imagenes --auth-mode login -o table
-az storage blob upload-batch --account-name <cuenta> -d imagenes -s ./carpeta --auth-mode login
+az storage container create --account-name <account> -n imagenes --auth-mode login
+az storage blob upload --account-name <account> -c imagenes -f logo.png -n logo.png --auth-mode login
+az storage blob list --account-name <account> -c imagenes --auth-mode login -o table
+az storage blob upload-batch --account-name <account> -d imagenes -s ./folder --auth-mode login
 \`\`\`
 
 ## Access levels
@@ -87,16 +87,16 @@ az storage blob upload-batch --account-name <cuenta> -d imagenes -s ./carpeta --
 
 You can automate the passage between levels with **life cycle guidelines**.
 
-## Static Web
+## Static website
 
 A StorageV2 account can serve a static web (HTML, CSS, JS) from a special container called **\`$web\`**, without servers:
 
 \`\`\`bash
-az storage blob service-properties update --account-name <cuenta> --static-website --index-document index.html
-az storage blob upload-batch --account-name <cuenta> -s ~/samples/web-estatica -d '$web'
+az storage blob service-properties update --account-name <account> --static-website --index-document index.html
+az storage blob upload-batch --account-name <account> -s ~/samples/web-estatica -d '$web'
 \`\`\`
 
-The website is published in \`https://<cuenta>.z6.web.core.windows.net\`.`,
+The website is published in \`https://<account>.z6.web.core.windows.net\`.`,
     },
     {
       id: 'l3-seguridad',
@@ -114,8 +114,8 @@ A **token SAS** is added to the URL and gives access **limited**: to what (accou
 
 \`\`\`bash
 FIN=$(date -u -d "+2 hours" +%Y-%m-%dT%H:%MZ)
-SAS=$(az storage blob generate-sas --account-name <cuenta> -c privado -n informe.txt --permissions r --expiry $FIN -o tsv)
-curl "https://<cuenta>.blob.core.windows.net/privado/informe.txt?$SAS"
+SAS=$(az storage blob generate-sas --account-name <account> -c privado -n informe.txt --permissions r --expiry $FIN -o tsv)
+curl "https://<account>.blob.core.windows.net/privado/informe.txt?$SAS"
 \`\`\`
 
 It's the way to share a private file without delivering the key.
@@ -131,7 +131,7 @@ You use your identity (or that of an application) and Azure checks your **data r
 > ⚠️ The **Owner** role lets you manage the account on the control plane. To read blob data with \`--auth-mode login\`, grant a data plane role such as **Storage Blob Data Reader**.
 
 \`\`\`bash
-ID=$(az storage account show -n <cuenta> --query id -o tsv)
+ID=$(az storage account show -n <account> --query id -o tsv)
 az role assignment create --assignee {{upn}} --role "Storage Blob Data Contributor" --scope $ID
 \`\`\`
 
@@ -147,11 +147,11 @@ When everyone uses Entra ID, you can **disable access with key** (\`--allow-shar
       minutes: 12,
       scenario: 'The marketing department needs a campaign page for tomorrow. It is static HTML: you don’t need any VM. In `~/samples/web-estatica` you have the website.',
       steps: [
-        { id: 'rg', title: 'Creates the rg-nivel3 Resource Group', check: (c) => rgCheck(c, 'rg-nivel3') },
+        { id: 'rg', title: 'Create the rg-nivel3 Resource Group', check: (c) => rgCheck(c, 'rg-nivel3') },
         { id: 'st', title: 'Create a StorageV2 (Standard_LRS) storage account in rg-nivel3', detail: 'Choose a unique name (lowercase letters and numbers), for example `stweb{{user}}01`.', check: (c) => { const st = c.storage('rg-nivel3'); if (!st) return 'There is no storage account in rg-nivel3.'; return st.kind === 'StorageV2' ? true : 'The account must be of type StorageV2.'; } },
         { id: 'static', title: 'Enables static website with index.html as index document', check: (c) => (c.storage('rg-nivel3')?.data?.staticWebsite?.enabled ? true : 'The static website is not enabled.') },
-        { id: 'upload', title: 'Upload the ~/samples/web-estatica files to the $web container', detail: '```bash\naz storage blob upload-batch --account-name <cuenta> -s ~/samples/web-estatica -d \'$web\' --auth-mode key\n```', check: (c) => { const st = c.storage('rg-nivel3'); return st && containers(st)['$web']?.blobs?.['index.html'] ? true : 'There is no index.html in the $web container.'; } },
-        { id: 'http', title: 'Check that the website responds (navigator or curl)', detail: 'The URL is in the account → **Static website** → *Main connection point*. From Cloud Shell: `curl https://<cuenta>.z6.web.core.windows.net`', check: (c) => { const st = c.storage('rg-nivel3'); return st && c.httpOk(st.properties.primaryEndpoints?.web) ? true : 'The website is still not responding with HTTP 200.'; } },
+        { id: 'upload', title: 'Upload the ~/samples/web-estatica files to the $web container', detail: '```bash\naz storage blob upload-batch --account-name <account> -s ~/samples/web-estatica -d \'$web\' --auth-mode key\n```', check: (c) => { const st = c.storage('rg-nivel3'); return st && containers(st)['$web']?.blobs?.['index.html'] ? true : 'There is no index.html in the $web container.'; } },
+        { id: 'http', title: 'Check that the website responds (navigator or curl)', detail: 'The URL is in the account → **Static website** → *Primary endpoint*. From Cloud Shell: `curl https://<account>.z6.web.core.windows.net`', check: (c) => { const st = c.storage('rg-nivel3'); return st && c.httpOk(st.properties.primaryEndpoints?.web) ? true : 'The website is still not responding with HTTP 200.'; } },
       ],
       solution: `\`\`\`bash
 az group create -n rg-nivel3 -l westeurope
@@ -172,15 +172,15 @@ curl $(az storage account show -n $ST --query primaryEndpoints.web -o tsv)
       scenario: 'You have to send a report to an external provider. It cannot be public or you can give it the account key: it generates a temporary read-only link.',
       steps: [
         { id: 'container', title: 'Create a private container called private in your rg-nivel3 account', check: (c) => { const st = c.storage('rg-nivel3'); const ct = st && containers(st).privado; return ct ? (ct.publicAccess === 'off' ? true : 'The private container should not allow anonymous access.') : 'There is no "private" container.'; } },
-        { id: 'blob', title: 'Upload a informe.txt file to the container', detail: '```bash\necho "Ventas Q3: 1.2M" > informe.txt\naz storage blob upload --account-name <cuenta> -c privado -f informe.txt -n informe.txt --auth-mode key\n```', check: (c) => { const st = c.storage('rg-nivel3'); return st && containers(st).privado?.blobs?.['informe.txt'] ? true : 'There\'s no informe.txt in the private container.'; } },
-        { id: 'anon', title: 'Check that without token cannot be downloaded (curl to the blob URL)', detail: '```bash\ncurl https://<cuenta>.blob.core.windows.net/privado/informe.txt\n```\nYou must receive a XML error (ResourceNotFound or PublicAccessNotPermitted).', check: (c) => (c.cmds(['shell', 'typed']).some((x) => /^curl\s/.test(x.cmd) && /\/privado\/informe\.txt/.test(x.cmd) && !/sig=/.test(x.cmd)) ? true : 'Make a curl to the URL of the blob without token.') },
+        { id: 'blob', title: 'Upload a informe.txt file to the container', detail: '```bash\necho "Q3 sales: 1.2M" > informe.txt\naz storage blob upload --account-name <account> -c privado -f informe.txt -n informe.txt --auth-mode key\n```', check: (c) => { const st = c.storage('rg-nivel3'); return st && containers(st).privado?.blobs?.['informe.txt'] ? true : 'There\'s no informe.txt in the private container.'; } },
+        { id: 'anon', title: 'Check that without token cannot be downloaded (curl to the blob URL)', detail: '```bash\ncurl https://<account>.blob.core.windows.net/privado/informe.txt\n```\nYou must receive a XML error (ResourceNotFound or PublicAccessNotPermitted).', check: (c) => (c.cmds(['shell', 'typed']).some((x) => /^curl\s/.test(x.cmd) && /\/privado\/informe\.txt/.test(x.cmd) && !/sig=/.test(x.cmd)) ? true : 'Make a curl to the URL of the blob without token.') },
         { id: 'sas', title: 'Generates a read-only SAS (r permit) that expires in a few hours', check: (c) => (c.ran(/generate-sas.*--permissions\s+['"]?r['"]?(\s|$)/) ? true : 'Generates the SAS with az storage blob generate-sas ... --permissions r --expiry <date>.') },
-        { id: 'use', title: 'Download the blob with curl using the URL with the SAS', check: (c) => { const url = lastCurlUrl(c, /informe\.txt\?.*sig=/); return url && c.httpOk(url) ? true : 'Make curl "https://<cuenta>.blob.core.windows.net/privado/informe.txt?<token>" (in quotation marks).'; } },
+        { id: 'use', title: 'Download the blob with curl using the URL with the SAS', check: (c) => { const url = lastCurlUrl(c, /informe\.txt\?.*sig=/); return url && c.httpOk(url) ? true : 'Make curl "https://<account>.blob.core.windows.net/privado/informe.txt?<token>" (in quotation marks).'; } },
       ],
       solution: `\`\`\`bash
 ST=$(az storage account list -g rg-nivel3 --query "[0].name" -o tsv)
 az storage container create --account-name $ST -n privado --auth-mode key
-echo "Ventas Q3: 1.2M" > informe.txt
+echo "Q3 sales: 1.2M" > informe.txt
 az storage blob upload --account-name $ST -c privado -f informe.txt -n informe.txt --auth-mode key
 curl https://$ST.blob.core.windows.net/privado/informe.txt        # falla
 FIN=$(date -u -d "+2 hours" +%Y-%m-%dT%H:%MZ)
@@ -200,7 +200,7 @@ curl "https://$ST.blob.core.windows.net/privado/informe.txt?$SAS"   # funciona
         { id: 'fail', title: 'Try to list the blobs with --auth-mode login (you\'ll see it fails even if you\'re Owner)', check: (c) => c.tried(/storage blob list.*--auth-mode login/) || c.tried(/storage (blob|container) .*--auth-mode login/) },
         { id: 'role', title: 'Assign the role Storage Blob Data Contributor in the storage account', check: (c) => { const st = c.storage('rg-nivel3'); return st && c.hasRole(c.me.objectId, 'Storage Blob Data Contributor', st.name) ? true : 'You don\'t have the Storage Blob Data Contributor role in the account (or inherited from the group).'; } },
         { id: 'login', title: 'Upload a blob using --auth-mode login', check: (c) => (c.ran(/storage blob upload.*--auth-mode login/) ? true : 'Upload a file with az storage blob upload ... --auth-mode login.') },
-        { id: 'nokey', title: 'Disables account key access', detail: '```bash\naz storage account update -n <cuenta> -g rg-nivel3 --allow-shared-key-access false\n```', check: (c) => (c.storage('rg-nivel3')?.properties.allowSharedKeyAccess === false ? true : 'Key access is still enabled.') },
+        { id: 'nokey', title: 'Disables account key access', detail: '```bash\naz storage account update -n <account> -g rg-nivel3 --allow-shared-key-access false\n```', check: (c) => (c.storage('rg-nivel3')?.properties.allowSharedKeyAccess === false ? true : 'Key access is still enabled.') },
       ],
       solution: `\`\`\`bash
 ST=$(az storage account list -g rg-nivel3 --query "[0].name" -o tsv)
@@ -239,7 +239,7 @@ export const LEVEL4: Level = {
 
 ## CIDR notation
 
-A range is written as \`dirección/prefijo\`. The prefix indicates how many bits are fixed:
+A range is written as \`address/prefix\`. The prefix indicates how many bits are fixed:
 
 | CIDR | Direcciones | Typical use |
 | --- | --- | --- |
@@ -249,7 +249,7 @@ A range is written as \`dirección/prefijo\`. The prefix indicates how many bits
 
 Always use private ranges (RFC 1918): \`10.0.0.0/8\`, \`172.16.0.0/12\`, \`192.168.0.0/16\`.
 
-## Subredes
+## Subnets
 
 You divide the VNet into **subnets** to separate layers (web, application, data) and apply different rules to them. Subnets must be **inside** the VNet space and **do not overlap**.
 
@@ -261,7 +261,7 @@ az network vnet create -g rg-nivel4 -n vnet-app --address-prefixes 10.10.0.0/16 
 az network vnet subnet create -g rg-nivel4 --vnet-name vnet-app -n datos --address-prefixes 10.10.2.0/24
 \`\`\`
 
-## Plan before
+## Plan address space first
 
 Changing the address after is expensive. Avoid overlaps with your local network and other VNets you want to connect (peering or VPN): **two networks with overlapping ranges cannot be paired**.`,
     },
@@ -298,7 +298,7 @@ az network vnet subnet update -g rg-nivel4 --vnet-name vnet-app -n web --nsg nsg
 
 \`\`\`bash
 az network nic list-effective-nsg -g <rg> -n <nic>     # reglas efectivas de una NIC
-az network watcher test-ip-flow ...                     # ¿se permitiría este paquete?
+az network watcher test-ip-flow ...                     # would this packet be allowed?
 \`\`\``,
     },
     {
@@ -342,10 +342,10 @@ az network vnet peering create -g rg-nivel4 -n hub-a-app --vnet-name vnet-hub \\
       minutes: 10,
       scenario: 'You will prepare the network of an application with a web layer (exposed) and a data layer (private).',
       steps: [
-        { id: 'rg', title: 'Creates the rg-nivel4 Resource Group', check: (c) => rgCheck(c, 'rg-nivel4') },
+        { id: 'rg', title: 'Create the rg-nivel4 Resource Group', check: (c) => rgCheck(c, 'rg-nivel4') },
         { id: 'vnet', title: 'Create the vnet-app virtual network with the 10.10.0.0/16 space', check: (c) => { const v = c.one(T.vnet, (r) => r.name === 'vnet-app' && c.inRg('rg-nivel4')(r)); if (!v) return 'There is no vnet-app in rg-nivel4.'; return (v.properties.addressSpace?.addressPrefixes ?? []).includes('10.10.0.0/16') ? true : 'Address space must be 10.10.0.0/16.'; } },
         { id: 'web', title: 'Create the web subnet with 10.10.1.0/24', check: (c) => (subnetOf(c, 'vnet-app', 'web')?.properties.addressPrefix === '10.10.1.0/24' ? true : 'The web subnet (10.10.1.0/24) is missing.') },
-        { id: 'datos', title: 'Create the data subnet with 10.10.2.0/24', check: (c) => (subnetOf(c, 'vnet-app', 'datos')?.properties.addressPrefix === '10.10.2.0/24' ? true : 'Data subnet missing (10.10.2.0/24).') },
+        { id: 'datos', title: 'Create the data subnet named datos with 10.10.2.0/24', check: (c) => (subnetOf(c, 'vnet-app', 'datos')?.properties.addressPrefix === '10.10.2.0/24' ? true : 'Data subnet missing (10.10.2.0/24).') },
       ],
       solution: `\`\`\`bash
 az group create -n rg-nivel4 -l westeurope
@@ -528,7 +528,7 @@ In this simulator 1 real minute = 1 time billed: look **Cost Management** after 
       minutes: 15,
       scenario: 'You need a classic web server (IaaS) for an inherited application. Unleash a Linux VM with nginx and post it to port 80.',
       steps: [
-        { id: 'rg', title: 'Creates the rg-nivel5 Resource Group', check: (c) => rgCheck(c, 'rg-nivel5') },
+        { id: 'rg', title: 'Create the rg-nivel5 Resource Group', check: (c) => rgCheck(c, 'rg-nivel5') },
         { id: 'vm', title: 'Create the VM vm-web (Ubuntu, Standard_B1s, authentication with SSH key)', check: (c) => { const vm = c.vm('rg-nivel5', 'vm-web'); if (!vm) return 'There is no vm-web in rg-nivel5.'; if (vm.data?.osType !== 'Linux') return 'vm-web must be Linux.'; return c.powerState(vm) === 'running' ? true : `vm-web is ${c.powerState(vm)}.`; } },
         { id: 'nginx', title: 'Install nginx in the VM (run-command or SSH + sudo apt)', check: (c) => (c.vm('rg-nivel5', 'vm-web')?.data?.services?.nginx === 'active' ? true : 'nginx is not installed and running in vm-web.') },
         { id: 'port', title: 'Opens port 80 in the NSG of the VM', check: (c) => { const vm = c.vm('rg-nivel5', 'vm-web'); return vm && vmPortOpen(c, vm, 80) ? true : 'Port 80 is not allowed from the Internet.'; } },

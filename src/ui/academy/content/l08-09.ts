@@ -56,7 +56,7 @@ export const LEVEL8: Level = {
 
 All three are declarative and idepotent. Any of them can be executed from a pipeline (level 11).
 
-## Deriva (drift)
+## Configuration drift
 
 If someone changes a resource managed by IAC by hand, the code and reality cease to match. Tools detect that **deriva**: \`az deployment group what-if\` in ARM/Bicep and \`terraform plan\` in Terraform.`,
     },
@@ -104,7 +104,7 @@ output cuenta string = st.name
 
 Shorter, self-completion and implicit dependencies (if you use \`st.id\` in another resource, Bicep knows it goes after).
 
-## Desplegar
+## Deploy
 
 \`\`\`bash
 az deployment group what-if -g rg-nivel8 -f main.bicep -p prefijo=stdemo   # vista previa
@@ -143,13 +143,13 @@ resource "azurerm_resource_group" "rg" {
 cd ~/samples/terraform
 export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)   # azurerm 4.x lo exige
 terraform init       # descarga proveedores y configura el backend
-terraform plan       # qué va a cambiar (+ crear, ~ modificar, - destruir)
-terraform apply      # aplicar (pide confirmación; -auto-approve en pipelines)
-terraform output     # valores de salida
-terraform destroy    # eliminar todo lo gestionado
+terraform plan       # preview changes (+ create, ~ modify, - destroy)
+terraform apply      # apply (asks for confirmation; -auto-approve in pipelines)
+terraform output     # output values
+terraform destroy    # delete all managed infrastructure
 \`\`\`
 
-## The status file
+## The state file
 
 Terraform saves in **terraform.tfstate** what resources it manages and its attributes. It is critical:
 
@@ -260,9 +260,9 @@ az deployment group create -g rg-nivel8 -f ~/iac/main.bicep --query properties.o
       steps: [
         { id: 'state', title: 'Create rg-tfstate with a storage account and a tfstate container', check: (c) => { if (!c.rg('rg-tfstate')) return 'There is no rg-tfstate.'; const st = c.storage('rg-tfstate'); if (!st) return 'There is no storage account in rg-tfstate.'; return st.data?.containers?.tfstate ? true : 'The container tfstate is missing.'; } },
         { id: 'backend', title: 'Add a "zurerm" backend block to ~/samples/terraform/main.tf', check: (c) => (/backend\s+"azurerm"/.test(c.file('samples/terraform/main.tf') ?? '') || /backend\s+"azurerm"/.test(c.file('samples/terraform/backend.tf') ?? '') ? true : 'I can\'t find "zurerm" backends in either main.tf or backend.tf.') },
-        { id: 'init', title: 'Run terraform init (with ARM_SUBSCRIPTION_ID exported)', check: (c) => c.ran(/terraform init/) || 'terraform init todavía no ha terminado bien.' },
+        { id: 'init', title: 'Run terraform init (with ARM_SUBSCRIPTION_ID exported)', check: (c) => c.ran(/terraform init/) || 'terraform init has not completed successfully.' },
         { id: 'plan', title: 'Check the plan with terraform plan', check: (c) => c.ran(/terraform plan/) || 'Run terraform plan.' },
-        { id: 'apply', title: 'Apply with terraform apply and check that the status is in the blob', check: (c) => { if (!c.ran(/terraform apply/)) return 'terraform apply todavía no ha terminado bien.'; const st = c.storage('rg-tfstate'); return Object.keys(st?.data?.containers?.tfstate?.blobs ?? {}).length ? true : 'There is no status blob in the tfstate container.'; } },
+        { id: 'apply', title: 'Apply with terraform apply and check that the status is in the blob', check: (c) => { if (!c.ran(/terraform apply/)) return 'terraform apply has not completed successfully.'; const st = c.storage('rg-tfstate'); return Object.keys(st?.data?.containers?.tfstate?.blobs ?? {}).length ? true : 'There is no status blob in the tfstate container.'; } },
         { id: 'rg', title: 'Verify that Terraform created the rg-tflab-dev group with the label creadoCon=terraform', check: (c) => (c.rg('rg-tflab-dev')?.tags?.creadoCon === 'terraform' ? true : 'There is no rg-tflab-dev labeled by Terraform.') },
       ],
       solution: `\`\`\`bash
@@ -370,9 +370,9 @@ Your private image log, integrated with Entra ID.
 
 \`\`\`bash
 az acr create -g rg-nivel9 -n acr{{user}}01 --sku Basic
-# Opción A: construir en la nube (no necesitas Docker local)
+# Option A: build in the cloud (no local Docker required)
 az acr build -r acr{{user}}01 -t app-node:v1 ~/samples/app-node
-# Opción B: construir en local y subir
+# Option B: build locally and push
 az acr login -n acr{{user}}01
 docker tag app-node:v1 acr{{user}}01.azurecr.io/app-node:v1
 docker push acr{{user}}01.azurecr.io/app-node:v1
@@ -428,11 +428,11 @@ kubectl get nodes
 \`\`\`bash
 kubectl apply -f ~/samples/app-node/k8s/      # deployment.yaml + service.yaml
 kubectl get deployments,pods,services
-kubectl describe pod <pod>                     # eventos: ¿por qué no arranca?
+kubectl describe pod <pod>                     # events: why is the pod not starting?
 kubectl logs <pod>
 \`\`\`
 
-## Update and go back
+## Update and roll back
 
 \`\`\`bash
 kubectl set image deployment/app-node app-node=acr{{user}}01.azurecr.io/app-node:v2
@@ -548,7 +548,7 @@ kubectl rollout undo deployment/app-node
     },
   ],
   quiz: [
-    { q: 'Your Dockerfile makes `COPY . .` and you don\'t have `.dockerignore`. What enters the image?', options: ['Only the code', 'All directory: also .env, .git and node_modules', 'Nothing until you do docker push', 'Only the versioned in Git'], answer: 1, explain: 'docker build copia todo el contexto salvo lo que diga .dockerignore; y un secreto copiado queda en una capa aunque lo borres después.' },
+    { q: 'Your Dockerfile makes `COPY . .` and you don\'t have `.dockerignore`. What enters the image?', options: ['Only the code', 'All directory: also .env, .git and node_modules', 'Nothing until you do docker push', 'Only the versioned in Git'], answer: 1, explain: 'Docker copies the context except paths excluded by .dockerignore; a copied secret can remain in an image layer even after deletion.' },
     { q: 'What is the main difference between a container and a VM?', options: ['The container includes its own SO core', 'The container shares the host core and is much lighter', 'The VM starts faster', 'No difference.'], answer: 1, explain: 'Containers share the kernel: start in seconds and occupy little.' },
     { q: 'Your pods show ImagePullBackOff with an image of ACR. More likely?', options: ['Memory Missing', 'The cluster does not have AcrPull permission over the record (or image does not exist)', 'The Service is not LoadBalancer', 'The port is wrong'], answer: 1, explain: 'Without AcrPull (or with an incorrect name/tag) kubelet cannot download the image.' },
     { q: 'What object of Kubernetes gives a stable public IP to a set of pods?', options: ['Pod', 'ReplicaSet', 'Service type LoadBalancer', 'ConfigMap'], answer: 2, explain: 'A Service LoadBalancer creates a public IP in Azure that distributes traffic between pods.' },

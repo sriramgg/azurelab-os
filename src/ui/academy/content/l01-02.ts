@@ -91,7 +91,7 @@ All requests (portal, CLI, PowerShell, Terraform, pipelines...) go through **Azu
 Each resource has a unique **identifier** with this form:
 
 \`\`\`
-/subscriptions/<id-suscripción>/resourceGroups/<grupo>/providers/Microsoft.Storage/storageAccounts/<nombre>
+/subscriptions/<subscription-id>/resourceGroups/<group>/providers/Microsoft.Storage/storageAccounts/<name>
 \`\`\`
 
 ## Tags
@@ -111,7 +111,7 @@ Open it with the \`>_\` icon on the top bar.
 ## Command structure
 
 \`\`\`
-az <grupo> [<subgrupo>] <comando> --parametro valor
+az <group> [<subgroup>] <command> --parameter value
 \`\`\`
 
 For example:
@@ -156,7 +156,7 @@ az group list --query "[?location=='westeurope'].{Name:name, Region:location}" -
 \`\`\`
 
 - \`[]\` runs a list, \`.name\` takes a field.
-- \`[?condición]\` filters.
+- \`[?condition]\` filters.
 - \`-o tsv\` removes quotation marks: perfect to save a value in a variable.
 
 ## Your account
@@ -284,44 +284,44 @@ export const LEVEL2: Level = {
       minutes: 6,
       body: `Almost all cloud infrastructure (VMs, containers, CI agents) runs in **Linux**, and the universal tool to handle it is **Bash**. Cloud Shell is a Linux with Bash.
 
-## Orientarte
+## Navigate the file system
 
 \`\`\`bash
-pwd              # ¿dónde estoy?
-ls               # qué hay aquí
-ls -la           # incluidos los ocultos, con permisos y tamaños
-cd ~/samples     # ir a un directorio (~ es tu carpeta personal)
-cd ..            # subir un nivel
-tree ~/samples   # ver el árbol
+pwd              # print the current directory
+ls               # list files and directories
+ls -la           # include hidden files with permissions and sizes
+cd ~/samples     # change directory (~ is your home directory)
+cd ..            # go up one level
+tree ~/samples   # show the directory tree
 \`\`\`
 
 ## Create, copy, move and delete
 
 \`\`\`bash
-mkdir -p proyectos/web       # -p crea también los directorios intermedios
-touch notas.txt              # crea un fichero vacío
+mkdir -p proyectos/web       # -p creates parent directories too
+touch notas.txt              # create an empty file
 cp notas.txt copia.txt
 mv copia.txt proyectos/
 rm proyectos/copia.txt
-rm -r proyectos              # borra un directorio y su contenido (¡cuidado!)
+rm -r proyectos              # delete a directory and its contents (be careful!)
 \`\`\`
 
 ## View and edit files
 
 \`\`\`bash
-cat ~/samples/README.md      # mostrar todo
-head -n 5 fichero            # primeras líneas
-tail -n 20 fichero           # últimas líneas
-code fichero.txt             # abre el editor de Cloud Shell (Ctrl+S guarda)
+cat ~/samples/README.md      # show all contents
+head -n 5 filename            # first lines
+tail -n 20 filename           # last lines
+code filename.txt             # open the Cloud Shell editor (Ctrl+S saves)
 \`\`\`
 
-## Rutas
+## Paths
 
 - **Absolute**: start with \`/\` → \`/home/{{user}}/samples\`
-- **Related**: from where you are → \`samples/app-node\`
+- **Relative**: from where you are → \`samples/app-node\`
 - \`~\` = your personal directory, \`.\` = the current one, \`..\` = the parent.
 
-## Permisos
+## Permissions
 
 \`ls -l\` shows permissions such as \`-rwxr-xr--\`. The three sets of read (r), write (w) and execute (x) permissions apply to the owner, group and others. To run a script directly, you need \`x\`.
 
@@ -339,19 +339,19 @@ chmod +x script.sh
 ## Pipes |
 
 \`\`\`bash
-cat server.js | grep GREETING          # filtra líneas
-az group list -o tsv | wc -l           # cuenta grupos
-ls -l | sort -k5 -n | tail -3          # los 3 ficheros más grandes
+cat server.js | grep GREETING          # filter lines
+az group list -o tsv | wc -l           # count groups
+ls -l | sort -k5 -n | tail -3          # the three largest files
 \`\`\`
 
 ## Redirections
 
 \`\`\`bash
-echo "hola" > saludo.txt     # escribe (sobrescribe)
-echo "adiós" >> saludo.txt   # añade al final
-az group list > grupos.json  # guarda la salida de un comando
-comando 2> errores.txt       # guarda los errores (stderr)
-comando > todo.txt 2>&1      # salida y errores juntos
+echo "hello" > saludo.txt     # write (overwrite)
+echo "goodbye" >> saludo.txt   # append
+az group list > groups.json  # save command output
+command 2> errors.txt       # save errors (stderr)
+command > combined.txt 2>&1      # combine output and errors
 \`\`\`
 
 ## Variables
@@ -360,7 +360,7 @@ comando > todo.txt 2>&1      # salida y errores juntos
 RG=rg-demo
 LOCATION=westeurope
 az group create -n $RG -l $LOCATION
-echo "Creado $RG en $LOCATION"
+echo "Created $RG in $LOCATION"
 \`\`\`
 
 No spaces around the \`=\`. Use double quotes if the value has spaces: \`NAME="My app"\`.
@@ -372,14 +372,14 @@ Saves the output of a command to a variable. It is **the most used pattern** wit
 \`\`\`bash
 SUB_ID=$(az account show --query id -o tsv)
 RG_ID=$(az group show -n rg-nivel1 --query id -o tsv)
-echo "El id es $RG_ID"
+echo "The ID is $RG_ID"
 \`\`\`
 
-## Chain: ||
+## Command chaining: && and ||
 
 \`\`\`bash
-mkdir web && cd web          # sólo entra si mkdir funcionó
-az group show -n rg-x || echo "No existe"
+mkdir web && cd web          # enter only if mkdir succeeds
+az group show -n rg-x || echo "Does not exist"
 \`\`\`
 
 ## JSON with jq
@@ -399,27 +399,27 @@ az group list | jq -r '.[] | select(.location=="westeurope") | .name'
 
 \`\`\`bash
 #!/bin/bash
-# crear-entorno.sh — crea un grupo de recursos con etiquetas
-set -e                       # para en cuanto un comando falle
+# Sample script: create a tagged resource group
+set -e                       # stop on the first command failure
 
-RG=\${1:-rg-script}           # primer argumento o valor por defecto
+RG=\${1:-rg-script}           # first argument or default value
 LOCATION=westeurope
 
-echo "Creando $RG en $LOCATION..."
-az group create -n "$RG" -l "$LOCATION" --tags creadoPor=script -o none
-echo "Listo: $(az group show -n "$RG" --query id -o tsv)"
+echo "Creating $RG in $LOCATION..."
+az group create -n "$RG" -l "$LOCATION" --tags createdBy=script -o none
+echo "Ready: $(az group show -n "$RG" --query id -o tsv)"
 \`\`\`
 
 - The first line (\`#!/bin/bash\`, *shebang*) indicates the interpreter.
 - \`set -e\` avoids continuing to run after an error (highly recommended in automation).
-- \`$1\`, \`$2\`... are the arguments; \`\${1:-valor}\` gives a default value.
+- \`$1\`, \`$2\`... are the arguments; \`\${1:-value}\` gives a default value.
 
 ## Execute it
 
 \`\`\`bash
 chmod +x crear-entorno.sh
 ./crear-entorno.sh rg-pruebas
-# o bien, sin permiso de ejecución:
+# alternatively, without executable permission:
 bash crear-entorno.sh rg-pruebas
 \`\`\`
 
@@ -427,17 +427,17 @@ bash crear-entorno.sh rg-pruebas
 
 \`\`\`bash
 if az group show -n "$RG" > /dev/null 2>&1; then
-  echo "Ya existe"
+  echo "Already exists"
 else
   az group create -n "$RG" -l westeurope
 fi
 
-for entorno in dev test prod; do
-  az group create -n "rg-app-$entorno" -l westeurope -o none
+for environment in dev test prod; do
+  az group create -n "rg-app-$environment" -l westeurope -o none
 done
 \`\`\`
 
-> Scripts must be **idepotent** whenever possible: running them twice should not break anything. Many \`az ... create\` commands already are (if they exist, they update it).`,
+> Scripts must be **idempotent** whenever possible: running them twice should not break anything. Many \`az ... create\` commands already are (if they exist, they update it).`,
     },
   ],
   exercises: [
@@ -453,8 +453,8 @@ done
         {
           id: 'html',
           title: 'Create ~/proyectos/web/index.html with a <h1> title',
-          detail: 'You can use the editor (`code ~/proyectos/web/index.html`) or redirect:\n\n```bash\necho "<h1>Mi primera web en Azure</h1>" > ~/proyectos/web/index.html\n```',
-          check: (c) => (/<h1/i.test(c.file('proyectos/web/index.html') ?? '') ? true : 'The file does not exist or contains a <h1> tag.'),
+          detail: 'You can use the editor (`code ~/proyectos/web/index.html`) or redirect:\n\n```bash\necho "<h1>My first Azure website</h1>" > ~/proyectos/web/index.html\n```',
+          check: (c) => (/<h1/i.test(c.file('proyectos/web/index.html') ?? '') ? true : 'The file is missing or does not contain an <h1> tag.'),
         },
         { id: 'wc', title: 'Count the lines of ~/samples/app-node/server.js with wc', detail: '```bash\nwc -l ~/samples/app-node/server.js\n```', check: (c) => c.ran(/\bwc\b.*-l/) },
         {
@@ -468,7 +468,7 @@ done
       ],
       solution: `\`\`\`bash
 mkdir -p ~/proyectos/web
-echo "<h1>Mi primera web en Azure</h1>" > ~/proyectos/web/index.html
+echo "<h1>My first Azure website</h1>" > ~/proyectos/web/index.html
 wc -l ~/samples/app-node/server.js
 grep -rn "process.env" ~/samples/app-node
 ls ~/samples | wc -l
@@ -484,12 +484,12 @@ ls ~/samples | wc -l
       steps: [
         {
           id: 'file',
-          title: 'Create ~/scripts/crear-rg.sh with shebang, set -e and az group create',
-          detail: 'Open it with `code ~/scripts/crear-rg.sh` (previously create the folder with `mkdir -p ~/scripts`). You must start with `#!/bin/bash`, use `set -e` and a variable for the group name.',
-          hint: 'Look at the example in lesson 3 or `~/samples/scripts/crear-entorno.sh`.',
+          title: 'Create ~/scripts/create-rg.sh with shebang, set -e and az group create',
+          detail: 'Open it with `code ~/scripts/create-rg.sh` (previously create the folder with `mkdir -p ~/scripts`). You must start with `#!/bin/bash`, use `set -e` and a variable for the group name.',
+          hint: 'Use the Bash script in lesson 3. Existing scripts named crear-rg.sh are also accepted.',
           check: (c) => {
-            const f = c.file('scripts/crear-rg.sh');
-            if (!f) return 'No ~/scripts/crear-rg.sh.';
+            const f = c.file('scripts/create-rg.sh') ?? c.file('scripts/crear-rg.sh');
+            if (!f) return 'No ~/scripts/create-rg.sh.';
             if (!f.startsWith('#!')) return 'The shebang (#!/bin/bash) is missing on the first line.';
             if (!/set -e/.test(f)) return 'Add set-e.';
             if (!/az group create/.test(f)) return 'The script must create the group with az group create.';
@@ -499,34 +499,34 @@ ls ~/samples | wc -l
         },
         {
           id: 'tags',
-          title: 'Have the script add the tag creadoPor=script',
-          check: (c) => (/--tags[^\n]*creadoPor=script/.test(c.file('scripts/crear-rg.sh') ?? '') ? true : 'Add --tags creadoPor=script to the az group create script.'),
+          title: 'Have the script add the tag createdBy=script',
+          check: (c) => (/--tags[^\n]*(?:createdBy|creadoPor)=script/.test(c.file('scripts/create-rg.sh') ?? c.file('scripts/crear-rg.sh') ?? '') ? true : 'Add --tags createdBy=script to the az group create script.'),
         },
-        { id: 'chmod', title: 'Give him execution permission with chmod +x', detail: '```bash\nchmod +x ~/scripts/crear-rg.sh\n```', check: (c) => c.ran(/chmod\s+(\+x|[0-7]*[1357][0-7]{2}|u\+x)/) },
+        { id: 'chmod', title: 'Grant execute permission with chmod +x', detail: '```bash\nchmod +x ~/scripts/create-rg.sh\n```', check: (c) => c.ran(/chmod\s+(\+x|[0-7]*[1357][0-7]{2}|u\+x)/) },
         {
           id: 'run',
           title: 'Execute it to create rg-script (with label)',
-          detail: '```bash\n~/scripts/crear-rg.sh rg-script\n```',
+          detail: '```bash\n~/scripts/create-rg.sh rg-script\n```',
           check: (c) => {
-            if (!c.ran(/crear-rg\.sh/)) return 'Run the script.';
+            if (!c.ran(/(?:create|crear)-rg\.sh/)) return 'Run the script.';
             const g = c.rg('rg-script');
             if (!g) return 'The rg-script group does not yet exist.';
-            return g.tags?.creadoPor === 'script' ? true : 'rg-script exists but does not have the creadoPor=script label.';
+            return (g.tags?.createdBy ?? g.tags?.creadoPor) === 'script' ? true : 'rg-script exists but does not have the createdBy=script tag.';
           },
         },
       ],
       solution: `\`\`\`bash
 mkdir -p ~/scripts
-cat > ~/scripts/crear-rg.sh <<'EOF'
+cat > ~/scripts/create-rg.sh <<'EOF'
 #!/bin/bash
 set -e
 RG=\${1:-rg-script}
 LOCATION=\${2:-westeurope}
-az group create -n "$RG" -l "$LOCATION" --tags creadoPor=script -o none
-echo "Grupo $RG creado en $LOCATION"
+az group create -n "$RG" -l "$LOCATION" --tags createdBy=script -o none
+echo "Resource group $RG created in $LOCATION"
 EOF
-chmod +x ~/scripts/crear-rg.sh
-~/scripts/crear-rg.sh rg-script
+chmod +x ~/scripts/create-rg.sh
+~/scripts/create-rg.sh rg-script
 \`\`\``,
       wrapUp: 'This pattern (script + variables + `set -e`) is exactly what a Azure DevOps pipeline will execute later.',
     },
@@ -538,8 +538,8 @@ chmod +x ~/scripts/crear-rg.sh
       minutes: 10,
       scenario: 'To automate you need to extract specific data (ids, names, IPs) from Azure\'s JSON responses.',
       steps: [
-        { id: 'save', title: 'Saves the list of groups to ~/grupos.json', detail: '```bash\naz group list > ~/grupos.json\n```', check: (c) => { try { return Array.isArray(JSON.parse(c.file('grupos.json') ?? 'x')) ? true : 'grupos.json does not contain a JSON list.'; } catch { return 'No ~/grupos.json or not valid JSON.'; } } },
-        { id: 'jq', title: 'Extract the names with jq', detail: '```bash\njq -r \'.[].name\' ~/grupos.json\n```', check: (c) => c.ran(/\bjq\b/) },
+        { id: 'save', title: 'Saves the list of groups to ~/groups.json', detail: '```bash\naz group list > ~/groups.json\n```', check: (c) => { try { return Array.isArray(JSON.parse(c.file('groups.json') ?? c.file('grupos.json') ?? 'x')) ? true : 'groups.json does not contain a JSON list.'; } catch { return 'No ~/groups.json or not valid JSON.'; } } },
+        { id: 'jq', title: 'Extract the names with jq', detail: '```bash\njq -r \'.[].name\' ~/groups.json\n```', check: (c) => c.ran(/\bjq\b/) },
         {
           id: 'var',
           title: 'Save the rg-script id in a variable with $( ) and show it',
@@ -549,8 +549,8 @@ chmod +x ~/scripts/crear-rg.sh
         { id: 'filter', title: 'List only the groups of westeurope in table format', detail: '```bash\naz group list --query "[?location==\'westeurope\'].name" -o table\n```', check: (c) => c.ran(/az group list.*--query.*\?/) },
       ],
       solution: `\`\`\`bash
-az group list > ~/grupos.json
-jq -r '.[].name' ~/grupos.json
+az group list > ~/groups.json
+jq -r '.[].name' ~/groups.json
 RG_ID=$(az group show -n rg-script --query id -o tsv)
 echo $RG_ID
 az group list --query "[?location=='westeurope'].name" -o table

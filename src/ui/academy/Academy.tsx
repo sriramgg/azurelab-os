@@ -131,6 +131,7 @@ function Dashboard() {
           </a>
         </div>
       </div>
+      <div className="page" style={{paddingBottom:0}}><Callout kind="info" title="Lab names and existing progress">Instructions are in English. Some exact resource names, sample file paths and identifiers (such as rg-nivel1) are retained so existing labs and saved work continue to function. Use the names shown in each command.</Callout></div>
       <LabFinder />
       <div className="levels">
         {LEVELS.map((l) => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## English consistency, independent probes and dependency security
+
+- Translated remaining Academy explanations, command comments and feedback across all 13 levels. Preserved established resource names, exercise IDs, seeded files and saved progress.
+- New English tags and pipeline parameters in Levels 2, 11, 12 and 13 accept legacy equivalents.
+- Configure readiness and liveness periods and thresholds independently.
+- Updated Vite to 8.3.7 to address GHSA-p4f5-76q4-ffq7 and added an npm audit check to CI.
+
 ## Academy and advanced checks
 
 - Aligned Level 1 English tag instructions and validation; existing `rg-nivel1` groups with the legacy tag remain valid. No data migration is needed.

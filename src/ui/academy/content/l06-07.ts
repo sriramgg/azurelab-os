@@ -55,11 +55,11 @@ az ad sp create-for-rbac --name sp-despliegue --role Contributor --scopes /subsc
       body: `RBAC responds to **"What can you do?"** (authorization). A **paper assignment** joins three pieces:
 
 \`\`\`
-QUIÉN (entidad de seguridad)  +  QUÉ (definición de rol)  +  DÓNDE (ámbito)
+WHO (security principal)  +  WHAT (role definition)  +  WHERE (scope)
 grp-operaciones                   Reader                        /subscriptions/.../resourceGroups/rg-nivel6
 \`\`\`
 
-## Most used integrated roles
+## Common built-in roles
 
 | Role | Puede |
 | --- | --- |
@@ -93,7 +93,7 @@ Gives only the necessary permissions, in the required scope, for as long as nece
       minutes: 8,
       body: `**Azure Key Vault** keeps **secrets** (passwords, connection chains, tokens), **encryption keys** and **certificates**, with audit of each access.
 
-## Permit models
+## Permission models
 
 - **Azure RBAC (recommended)**: roles *Key Vault Secrets Officer* (read and write secrets) and *Key Vault Secrets User* (read only), assigned in IAM.
 - **Access policies** (inherited): defined permits within the vault.
@@ -106,11 +106,11 @@ az keyvault secret set --vault-name kv-{{user}}-01 -n DbPassword --value "S3cr3t
 az keyvault secret show --vault-name kv-{{user}}-01 -n DbPassword --query value -o tsv
 \`\`\`
 
-## Temporary elimination
+## Soft delete
 
 A removed secret or vault is preserved (90 days by default) and can **recover**. With the **purge protection**, no one can permanently delete it before time.
 
-## Key piece: identity managed + reference to Key Vault
+## Managed identity and Key Vault references
 
 How does an application read a secret without having another password to access the store? With a **managed identity**:
 
@@ -139,7 +139,7 @@ App Service resolves the reference with its identity and your code receives the 
         { id: 'group', title: 'Create the grp-operaciones group and add Laura', check: (c) => { const g = grpOps(c); if (!g) return 'There is no grp-operaciones group.'; const u = laura(c); return u && g.members.includes(u.id) ? true : 'Laura is not a member of grp-operaciones.'; } },
         { id: 'reader', title: 'Assign the group to the role Reader in rg-nivel6', check: (c) => { const g = grpOps(c); return g && c.hasRole(g.id, 'Reader', '/resourcegroups/rg-nivel6') ? true : 'grp-operaciones does not have Reader in rg-nivel6.'; } },
         { id: 'vmc', title: 'Assigns the group the role Virtual Machine Contributor in rg-nivel6', check: (c) => { const g = grpOps(c); return g && c.hasRole(g.id, 'Virtual Machine Contributor', '/resourcegroups/rg-nivel6') ? true : 'grp-operaciones does not have Virtual Machine Contributor in rg-nivel6.'; } },
-        { id: 'noowner', title: 'Check that the NO group has Owner or Contributor in the subscription', check: (c) => { const g = grpOps(c); if (!g) return false; const bad = c.roleAssignments((a) => a.principalId === g.id && ['Owner', 'Contributor'].includes(a.roleDefinitionName) && !a.scope.toLowerCase().includes('/resourcegroups/')); return bad.length ? 'The group has Owner/Contributor at subscription level: remove it.' : c.ran(/role assignment list/) || 'Review your roles with az role assignment list --assignee <id-grupo> --all -o table'; } },
+        { id: 'noowner', title: 'Check that the NO group has Owner or Contributor in the subscription', check: (c) => { const g = grpOps(c); if (!g) return false; const bad = c.roleAssignments((a) => a.principalId === g.id && ['Owner', 'Contributor'].includes(a.roleDefinitionName) && !a.scope.toLowerCase().includes('/resourcegroups/')); return bad.length ? 'The group has Owner/Contributor at subscription level: remove it.' : c.ran(/role assignment list/) || 'Review your roles with az role assignment list --assignee <group-id> --all -o table'; } },
       ],
       solution: `\`\`\`bash
 az group create -n rg-nivel6 -l westeurope
@@ -189,7 +189,7 @@ az keyvault secret show --vault-name $KV -n DbPassword --query value -o tsv
         { id: 'app', title: 'Create a plan and web app (Node 20) in rg-nivel6', check: (c) => (c.site('rg-nivel6') ? true : 'There is no web app in rg-nivel6.') },
         { id: 'identity', title: 'Enables the managed identity assigned by the web app system', check: (c) => (c.site('rg-nivel6')?.identity?.principalId ? true : 'The web app has no managed identity.') },
         { id: 'role', title: 'Gives the app\'s identity the role of Key Vault Secrets User in the store', check: (c) => { const site = c.site('rg-nivel6'); const kv = kv6(c); if (!site?.identity?.principalId || !kv) return false; return c.hasRole(site.identity.principalId, 'Key Vault Secrets User', kv.name) || c.hasRole(site.identity.principalId, 'Key Vault Secrets Officer', kv.name) ? true : 'The identity of the app does not have permission to read secrets in the store.'; } },
-        { id: 'ref', title: 'Create the DB_PASSWORD configuration with a Key Vault reference that resolves', detail: 'Value: `@Microsoft.KeyVault(SecretUri=https://<almacén>.vault.azure.net/secrets/DbPassword/)`', check: (c) => { const site = c.site('rg-nivel6'); if (!site) return false; if (!(site.properties.siteConfig?.appSettings ?? []).some((x: any) => x.name === 'DB_PASSWORD')) return 'DB_PASSWORD configuration missing.'; return kvRefResolved(site) ? true : 'The reference is not resolved: review the URI of secrecy, identity and role.'; } },
+        { id: 'ref', title: 'Create the DB_PASSWORD configuration with a Key Vault reference that resolves', detail: 'Value: `@Microsoft.KeyVault(SecretUri=https://<vault-name>.vault.azure.net/secrets/DbPassword/)`', check: (c) => { const site = c.site('rg-nivel6'); if (!site) return false; if (!(site.properties.siteConfig?.appSettings ?? []).some((x: any) => x.name === 'DB_PASSWORD')) return 'DB_PASSWORD configuration missing.'; return kvRefResolved(site) ? true : 'The reference is not resolved: review the URI of secrecy, identity and role.'; } },
       ],
       solution: `\`\`\`bash
 KV=$(az keyvault list -g rg-nivel6 --query "[0].name" -o tsv)
@@ -227,14 +227,14 @@ export const LEVEL7: Level = {
       minutes: 7,
       body: `**Azure App Service** hosts web applications and APIs (Node.js, Python, .NET, Java, PHP or containers) without handling servers: Azure patches the operating system, balances traffic and restarts what fails.
 
-## Plan + implementation
+## App Service plan and web app
 
 - The **App Service plan** is the "farm" of machines: region, operating system, price level and number of instances. **Pay the plan**, have an app or ten.
-- The **web application** is your code running in the plan, with its URL \`https://<nombre>.azurewebsites.net\` (global unique name).
+- The **web application** is your code running in the plan, with its URL \`https://<name>.azurewebsites.net\` (global unique name).
 
 | Level | Stop | Slots | Autoscale |
 | --- | --- | --- | --- |
-| F1 (gratis) | Pruebas | No | No |
+| F1 (free) | Testing | No | No |
 | B1-B3 (basic) | Development, small apps | No | No |
 | S1-S3 (standard) | Production | Yes (5) | Yes |
 | P1v3+ (premium) | Demanding production | Yes (20) | Yes |
@@ -251,7 +251,7 @@ The most direct form is a **zip** with the application. App Service (with its Or
 \`\`\`bash
 cd ~/samples/app-node
 zip -r app.zip . -x ".env" "node_modules/*"    # sin secretos locales ni dependencias
-unzip -l app.zip                              # revisa qué viaja ANTES de desplegar
+unzip -l app.zip                              # inspect files before deployment
 az webapp deploy -g rg-nivel7 -n app-{{user}}-01 --src-path app.zip --type zip
 \`\`\`
 
@@ -280,7 +280,7 @@ az webapp config appsettings set -g rg-nivel7 -n <app> --settings GREETING="Hell
 
 In Node.js: \`process.env.GREETING\`. Changing the settings restarts the app, but **no** requires redeploying.
 
-## Implementation slots
+## Deployment slots
 
 A **ranura** is another instance of your app with its own URL (\`<app>-staging.azurewebsites.net\`). Typical flow:
 
@@ -298,7 +298,7 @@ The values marked as **slot configuration** (*sticky*, \`--slot-settings\`) are 
 
 You need a plan **Standard (S1)** or higher.
 
-## Climbing
+## Scaling
 
 - **Vertical (scale up)**: change level of plan (B1 → S1 → P1v3): more CPU/RAM and more functions.
 - **Horizontal (scale out)**: more instances, manually or with automatic **scale** by metrics (CPU, requests).
@@ -352,7 +352,7 @@ After deploying, the portal lets you check it: web app → **Advanced tools (Kud
 
 ## Logical server + databases
 
-- The * Logical Server** (\`<nombre>.database.windows.net\`, single global) gathers databases and defines the **Manager** and the **firewall**.
+- The * Logical Server** (\`<name>.database.windows.net\`, single global) gathers databases and defines the **Manager** and the **firewall**.
 - Each **database** has its performance level: model DTU (*Basic*, *S0*...) or vCore (*General Purpose*, *servers*...).
 
 \`\`\`bash
@@ -414,7 +414,7 @@ az webapp config hostname add -g rg-nivel7 --webapp-name $APP --hostname www.tie
 
 > A CNAME may not be at the top of the domain (\`@\`) or live with other records of the same name. For \`tienda-lab.com\` "dry" a A record is used.
 
-## Service Bus: queues and themes
+## Service Bus: queues and topics
 
 If one service calls another directly and the second falls or goes slow, the first one also fails. With a **message agent** the producer leaves the message and continues to work; the consumer processes it when he can.
 
@@ -429,7 +429,7 @@ az servicebus queue create -g rg-nivel7 --namespace-name $SB -n facturas --max-d
 az servicebus topic create -g rg-nivel7 --namespace-name $SB -n pedidos
 \`\`\`
 
-The level **Basic** only supports queues: themes need **Standard**. CLI manages entities; messages send and receive your applications (with the SDK) or, to test, the portal's **Service Bus Explorer**. In production, instead of connecting strings with SAS keys, use identities managed with *Azure Service Bus Data Sender* / *Data Receiver* roles.`,
+The **Basic** tier only supports queues: topics need **Standard**. CLI manages entities; messages send and receive your applications (with the SDK) or, to test, the portal's **Service Bus Explorer**. In production, instead of connecting strings with SAS keys, use identities managed with *Azure Service Bus Data Sender* / *Data Receiver* roles.`,
     },
   ],
   exercises: [
@@ -485,7 +485,7 @@ curl https://$APP.azurewebsites.net
         const site = getState().resources.find((r) => ciEq(r.type, T.site) && ciEq(r.resourceGroup, 'rg-nivel7'));
         if (!site) return;
         const marta = '# Local configuration for Marta\nAPP_ENV=marta-laptop\nDB_PASSWORD=Marta-1234!\n';
-        await deployContent(site.id, { ...TEMPLATES['app-node'].files, '.env': marta }, { principal: portalPrincipal(), deployer: 'ZipDeploy', message: 'Despliegue manual desde el portátil de Marta' });
+        await deployContent(site.id, { ...TEMPLATES['app-node'].files, '.env': marta }, { principal: portalPrincipal(), deployer: 'ZipDeploy', message: 'Manual deployment from Marta\'s laptop' });
       },
       steps: [
         { id: 'see', title: 'Check with curl that production shows ‘Environment: marta-laptop’', detail: 'See also the portal: web app → **Advanced tools (Kudu)**. You will see Marta\'s `.env` in `/home/site/wwwroot`, with its password.', check: (c) => c.ran(/curl\b.*azurewebsites\.net/) || 'Run curl against the URL of your web app.' },
@@ -541,10 +541,10 @@ az webapp deployment slot swap -g rg-nivel7 -n $APP --slot staging --target-slot
       scenario: 'The store needs a product database. Believe it, protect it with the firewall and load the first data.',
       steps: [
         { id: 'server', title: 'Creates a SQL server in rg-nivel7', check: (c) => (c.one(T.sqlServer, c.inRg('rg-nivel7')) ? true : 'There is no SQL server in rg-nivel7.') },
-        { id: 'db', title: 'Create the database store (Basic)', check: (c) => (c.one(T.sqlDb, (r) => c.inRg('rg-nivel7')(r) && r.name.endsWith('/tienda')) ? true : 'There is no store database.') },
+        { id: 'db', title: 'Create the database named tienda (Basic)', check: (c) => (c.one(T.sqlDb, (r) => c.inRg('rg-nivel7')(r) && r.name.endsWith('/tienda')) ? true : 'There is no store database.') },
         { id: 'blocked', title: 'Try connecting with sqlcmd before opening the firewall (will fail)', check: (c) => c.tried(/sqlcmd/) || 'Try connecting to sqlcmd.' },
         { id: 'fw', title: 'Create a firewall rule for the Cloud Shell IP (20.31.118.42)', check: (c) => (c.res('Microsoft.Sql/servers/firewallRules', (r) => c.inRg('rg-nivel7')(r) && ipToInt(r.properties.startIpAddress) <= ipToInt('20.31.118.42') && ipToInt(r.properties.endIpAddress) >= ipToInt('20.31.118.42') && r.properties.startIpAddress !== '0.0.0.0').length ? true : 'There is no firewall rule that includes 20.31.118.42.') },
-        { id: 'table', title: 'Create the product table and insert at least one product', check: (c) => { const db = c.one(T.sqlDb, (r) => c.inRg('rg-nivel7')(r) && r.name.endsWith('/tienda')); const t = db && findTable(db, 'productos'); return t ? (t.rows.length ? true : 'The product table is empty.') : 'No product table.'; } },
+        { id: 'table', title: 'Create the productos table and insert at least one product', check: (c) => { const db = c.one(T.sqlDb, (r) => c.inRg('rg-nivel7')(r) && r.name.endsWith('/tienda')); const t = db && findTable(db, 'productos'); return t ? (t.rows.length ? true : 'The product table is empty.') : 'No product table.'; } },
       ],
       solution: `\`\`\`bash
 SQL=sql-$RANDOM
@@ -578,7 +578,7 @@ sqlcmd -S $SQL.database.windows.net -d tienda -U sqladmin -P 'P@ssw0rd-Lab-2026'
         },
         { id: 'lookup', title: 'Check with nslookup that www.tienda-lab.com resolves', check: (c) => c.ran(/^(nslookup|dig|host)\b.*www\.tienda-lab\.com/) || 'Run nslookup www.tienda-lab.com in Cloud Shell.' },
         { id: 'hostname', title: 'Add www.tienda-lab.com as a custom domain of the web app', check: (c) => ((c.site('rg-nivel7')?.properties.hostNames ?? []).includes('www.tienda-lab.com') ? true : 'The web app does not have the custom www.tienda-lab.com domain yet.') },
-        { id: 'http', title: 'Check that http://www.tienda-lab.com displays your application', check: (c) => (c.httpOk('http://www.tienda-lab.com') ? true : 'http://www.tienda-lab.com todavía no devuelve tu aplicación.') },
+        { id: 'http', title: 'Check that http://www.tienda-lab.com displays your application', check: (c) => (c.httpOk('http://www.tienda-lab.com') ? true : 'http://www.tienda-lab.com does not return your application yet.') },
       ],
       solution: `\`\`\`bash
 APP=$(az webapp list -g rg-nivel7 --query "[0].name" -o tsv)
@@ -595,42 +595,42 @@ If you add the domain before creating the CNAME, Azure rejects it: so check that
     {
       id: 'e7-servicebus',
       title: 'Decouple the store with Service Bus',
-      summary: 'Cola with failed messages, theme with SQL subscriptions and filters.',
+      summary: 'Queue with dead-letter messages, topic subscriptions and SQL filters.',
       difficulty: 'Media',
       minutes: 15,
-      scenario: 'When an order comes in, the ordering service **publishes** and forgets: warehouse processes all orders and emergency equipment only those of high priority. Invoicing is dealt with one **cola**, and a message that fails repeatedly should not block the rest.',
+      scenario: 'When an order comes in, the ordering service **publishes** and forgets: warehouse processes all orders and emergency equipment only those of high priority. Invoicing is dealt with one **queue**, and a message that fails repeatedly should not block the rest.',
       steps: [
-        { id: 'ns', title: 'Create a standard Service Bus namespace in rg-nivel7', check: (c) => { const ns = sb7(c); if (!ns) return 'There is no Service Bus namespace in rg-nivel7.'; return ns.sku?.name === 'Basic' ? 'Basic level does not support themes: update it with az servicebus namespace update --sku Standard.' : true; } },
-        { id: 'queue', title: 'Create the queue invoices with a maximum of 3 deliveries', check: (c) => { const ns = sb7(c); const q = ns && sbData(ns).queues.facturas; if (!q) return 'There\'s no such thing as a bill queue.'; return q.maxDeliveryCount === 3 ? true : `The queue invoices supports ${q.maxDeliveryCount} deliveries; must be 3 (--max-delivery-count 3).`; } },
-        { id: 'topic', title: 'Create the item ordered with two subscriptions: store and urgent', check: (c) => { const ns = sb7(c); const t = ns && sbData(ns).topics.pedidos; if (!t) return 'There is no order theme.'; const missing = ['almacen', 'urgentes'].filter((x) => !t.subscriptions[x]); return missing.length ? `Subscription Missing ${missing.join(' and ')}.` : true; } },
+        { id: 'ns', title: 'Create a standard Service Bus namespace in rg-nivel7', check: (c) => { const ns = sb7(c); if (!ns) return 'There is no Service Bus namespace in rg-nivel7.'; return ns.sku?.name === 'Basic' ? 'Basic tier does not support topics: update it with az servicebus namespace update --sku Standard.' : true; } },
+        { id: 'queue', title: 'Create the invoice queue named facturas with a maximum of 3 deliveries', check: (c) => { const ns = sb7(c); const q = ns && sbData(ns).queues.facturas; if (!q) return 'The facturas queue is missing.'; return q.maxDeliveryCount === 3 ? true : `The facturas queue supports ${q.maxDeliveryCount} deliveries; must be 3 (--max-delivery-count 3).`; } },
+        { id: 'topic', title: 'Create topic pedidos with subscriptions almacen and urgentes', check: (c) => { const ns = sb7(c); const t = ns && sbData(ns).topics.pedidos; if (!t) return 'The pedidos topic is missing.'; const missing = ['almacen', 'urgentes'].filter((x) => !t.subscriptions[x]); return missing.length ? `Subscription Missing ${missing.join(' and ')}.` : true; } },
         {
           id: 'filter',
-          title: "Make urgent only receive messages with priority = 'high'",
+          title: "Make urgentes receive only messages with prioridad = 'alta' (high priority)",
           detail: 'Creates a rule with the SQL filter and removes the **$Default** (1=1) rule, which lets everything pass.',
           check: (c) => {
             const sub = urgentes7(c);
             if (!sub) return 'First create the urgent subscription.';
-            if (!sub.rules.some((r) => /prioridad\s*=\s*'alta'/i.test(r.sql))) return "The urgent subscription does not have a rule with the filter priority = 'high'.";
+            if (!sub.rules.some((r) => /prioridad\s*=\s*'alta'/i.test(r.sql))) return "The urgent subscription does not have a rule with the filter prioridad = 'alta'.";
             return sub.rules.some((r) => /^(1\s*=\s*1|true)$/i.test(r.sql.trim())) ? 'The $Default rule (1=1) keeps letting all messages pass: delete it.' : true;
           },
         },
         {
           id: 'send',
-          title: 'From the Service Bus Explorer, post on orders one message with prioridad=alta and another with prioridad=baja',
+          title: 'From the Service Bus Explorer, send to pedidos one message with prioridad=alta and another with prioridad=baja',
           detail: 'Portal → your namespace → **Service Bus Explorer**. Add the custom property `prioridad` to every message.',
           check: (c) => {
             const ns = sb7(c);
             const t = ns && sbData(ns).topics.pedidos;
             const alm = t?.subscriptions.almacen;
             const urg = t?.subscriptions.urgentes;
-            if (!alm || !urg) return 'Subscriptions are missing, stock up and urgent.';
+            if (!alm || !urg) return 'The almacen and urgentes subscriptions are missing.';
             if (urg.messages.some((m) => m.properties.prioridad !== 'alta')) return 'urgent has messages that are not of high priority (did you send them before creating the filter?). Receive them to empty the subscription and repost.';
             if (!alm.messages.some((m) => m.properties.prioridad === 'baja')) return 'store still doesn\'t have any messages with prioridad=baja.';
             return urg.messages.some((m) => m.properties.prioridad === 'alta') ? true : 'You have not yet received any messages with prioridad=alta.';
           },
         },
-        { id: 'dlq', title: 'Send a message to bills and simulate consumer failures until it ends in failed messages', check: (c) => { const ns = sb7(c); const q = ns && sbData(ns).queues.facturas; return q?.deadLetter.length ? true : 'The queue of failed invoice messages remains empty. Use "Simulate consumer failure" in the browser.'; } },
-        { id: 'count', title: 'Check with the CLI for billing messages (countDetails)', check: (c) => c.ran(/servicebus queue show.*facturas/) || 'Run az servicebus queue show... -n invoices --query countDetails.' },
+        { id: 'dlq', title: 'Send a message to facturas and simulate consumer failures until it ends in failed messages', check: (c) => { const ns = sb7(c); const q = ns && sbData(ns).queues.facturas; return q?.deadLetter.length ? true : 'The queue of failed invoice messages remains empty. Use "Simulate consumer failure" in the browser.'; } },
+        { id: 'count', title: 'Check with the CLI for billing messages (countDetails)', check: (c) => c.ran(/servicebus queue show.*facturas/) || 'Run az servicebus queue show... -n facturas --query countDetails.' },
       ],
       solution: `\`\`\`bash
 SB=sb-tienda-$RANDOM
@@ -647,9 +647,9 @@ Look at the simple quotes of \`'$Default'\`: with double quotes, Bash would repl
 
 On the portal, open the namespace → **Service Bus Explorer**:
 
-1. Destination *Topics · Orders*, property \`prioridad = alta\` → **Send** (come to 2 subscriptions).
-2. Switch to \`prioridad = baja\` → **Send** (only arrive at warehouse).
-3. Destination *Cola · invoices* → **Send**. In "Receive messages", origin *Cola · invoices* → **Simulate consumer failure** three times: the message passes to the queue of failed messages.
+1. Destination *Topics · pedidos*, property \`prioridad = alta\` → **Send** (delivered to both subscriptions).
+2. Switch to \`prioridad = baja\` → **Send** (delivered only to almacen).
+3. Destination *Queue · facturas* → **Send**. In "Receive messages", origin *Queue · facturas* → **Simulate consumer failure** three times: the message passes to the queue of failed messages.
 
 \`\`\`bash
 az servicebus queue show -g rg-nivel7 --namespace-name $SB -n facturas --query countDetails

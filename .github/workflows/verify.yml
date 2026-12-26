@@ -3,7 +3,7 @@ name: Verify
 on:
   pull_request:
   push:
-    branches: [main, academy-advanced-qa]
+    branches: [main, academy-advanced-qa, english-security-qa]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run verify
       - run: python3 qa/check_launcher.py
       - run: python3 qa/restart.py

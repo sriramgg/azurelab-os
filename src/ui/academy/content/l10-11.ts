@@ -17,7 +17,7 @@ const localFile = (c: CheckCtx, name: string) => {
   const p = Object.keys(c.s.gitLocal).find((x) => /\/lab-devops$/i.test(x));
   return p ? c.file(`${p}/${name}`) : null;
 };
-const MARTA_ENV = '# Configuración del portátil de Marta\nAPP_ENV=portatil-marta\nDB_PASSWORD=Marta-1234!\n';
+const MARTA_ENV = '# Marta\'s laptop configuration\nAPP_ENV=portatil-marta\nDB_PASSWORD=Marta-1234!\n';
 
 export const LEVEL10: Level = {
   id: 10,
@@ -36,7 +36,7 @@ export const LEVEL10: Level = {
 ## The three zones
 
 \`\`\`
-directorio de trabajo  --git add-->  área de preparación (staging)  --git commit-->  repositorio local  --git push-->  remoto (Azure Repos)
+working directory --git add--> staging area --git commit--> local repository --git push--> remote (Azure Repos)
 \`\`\`
 
 ## First steps
@@ -47,15 +47,15 @@ git config --global user.email "{{upn}}"
 
 git clone https://.../_git/lab-devops      # copia el repositorio remoto
 cd lab-devops
-git status                                  # qué ha cambiado
-git add server.js                           # preparar un fichero (o: git add .)
-git commit -m "Cambia el saludo"            # crear el commit
+git status                                  # inspect changes
+git add server.js                           # stage a file (or: git add .)
+git commit -m "Change the greeting"            # create the commit
 git push                                    # enviarlo al remoto
 git log --oneline                           # historia
 git pull                                    # traer los cambios de otros
 \`\`\`
 
-## Good committees
+## Good commits
 
 - Small and with one purpose: "Add the /health route", not "multiple changes".
 The *what* is seen in the diff; explains the *why*.
@@ -75,7 +75,7 @@ Someone went up before you. Make \`git pull\` (which merges your changes with yo
       minutes: 7,
       body: `A repository saves **forever** everything that goes up. So, before the first commit, a professional creates the \`.gitignore\`: the list of what Git must ignore.
 
-## What goes up and what doesn't
+## What to commit and what to ignore
 
 | It goes up. | It never gets up. |
 | --- | --- |
@@ -101,12 +101,12 @@ The rules: \`/\` at the end = folder; \`*\` = any text; \`!\` = exception (here,
 
 \`\`\`bash
 cd ~/lab-devops
-git status --ignored          # «Ignored files»: lo que no se subirá
-git check-ignore -v .env      # qué regla de qué fichero lo ignora
+git status --ignored          # ignored files will not be pushed
+git check-ignore -v .env      # find the rule that ignores it
 git add .env                  # Git se niega: «The following paths are ignored...»
 \`\`\`
 
-## The trap: what's already played out
+## The trap: files already tracked
 
 The \`.gitignore\` **only affects files that are not yet in the repository**. If someone uploaded the \`.env\` (e.g. with \`git add -f\`), it will remain on each commit until you get it out:
 
@@ -126,7 +126,7 @@ Therefore, if a secret reaches a repository, ** changes** (it is broken): removi
       body: `A **rama** is an independent line of work. The main branch (\`main\`) must be **always drop down**; the new work is done in characteristic branches.
 
 \`\`\`bash
-git checkout -b feature/nuevo-saludo   # crear rama y cambiarse a ella
+git checkout -b feature/nuevo-saludo   # create and switch to a branch
 # ...editar, add, commit...
 git push -u origin feature/nuevo-saludo
 git branch -a                          # ver ramas locales y remotas
@@ -176,7 +176,7 @@ az repos import create --git-source-url https://github.com/azure-lab/app-node --
 az repos show -r lab-devops --query remoteUrl -o tsv
 \`\`\`
 
-## Branch directives
+## Branch policies
 
 Protect \`main\` so that **nobody** (not even you) does direct push:
 
@@ -251,7 +251,7 @@ git push
         const r = p?.repos.find((x) => x.name.toLowerCase() === 'lab-devops') ?? p?.repos[0];
         if (!p || !r || !r.branches[r.defaultBranch] || headTree(r)['.env'] !== undefined) return;
         try {
-          commitFile(p, r, r.defaultBranch, '.env', MARTA_ENV, 'WIP configuración local', 'Marta García');
+          commitFile(p, r, r.defaultBranch, '.env', MARTA_ENV, 'WIP local configuration', 'Marta García');
         } catch {
           /* main protegida: el escenario no se puede preparar */
         }
@@ -265,15 +265,15 @@ git push
       ],
       solution: `\`\`\`bash
 cd ~/lab-devops && git pull
-cat .env                       # la contraseña de Marta, a la vista de todo el equipo
+cat .env                       # Marta's password is visible to the whole team
 git rm --cached .env           # deja de versionarlo; tu copia local se queda
 cat > .env.example <<'EOF'
-# Copia este fichero como .env y rellena los valores (el .env no se sube a Git)
+# Copy this file to .env and fill in values (do not commit .env)
 APP_ENV=local
 DB_PASSWORD=
 EOF
 git add .env.example
-git commit -m "Saca el .env del repositorio y añade .env.example"
+git commit -m "Remove .env from the repository and add .env.example"
 git push
 git check-ignore -v .env
 git log --oneline -- .env
@@ -300,7 +300,7 @@ cat >> server.js <<'EOF'
 
 app.get('/version', (req, res) => res.json({ version: '1.1.0' }));
 EOF
-git add . && git commit -m "Añade la ruta /version"
+git add . && git commit -m "Add the /version route"
 git push -u origin feature/version
 az repos pr create --source-branch feature/version --target-branch main --title "Ruta /version"
 az repos pr update --id $(az repos pr list --query "[0].pullRequestId" -o tsv) --status completed
@@ -337,7 +337,7 @@ az repos pr update --id $PR --status completed
     },
   ],
   quiz: [
-    { q: 'What\'s `git add` doing?', options: ['Move the changes to the remote', 'Prepare changes for the next commit', 'Create a branch', 'Download Changes'], answer: 1, explain: 'git add mueve cambios al área de preparación (staging).' },
+    { q: 'What\'s `git add` doing?', options: ['Move the changes to the remote', 'Prepare changes for the next commit', 'Create a branch', 'Download Changes'], answer: 1, explain: 'git add moves changes into the staging area.' },
     { q: 'You add `.env` to the `.gitignore`, but the `.env` has already been uploaded before. What\'s up?', options: ['Git automatically deletes it from the repository', 'Continue to check until you git rm --cached .env (and continue in the history)', 'Figure', 'Git ignores it from now on in all previous commitments'], answer: 1, explain: 'The .gitignore only affects unversed files. And even if you take it out, the secret remains in the history: it needs to be rotated.' },
     { q: 'Which of these files YES should be uploaded to the repository?', options: ['node_modules/', '.env', 'package-lock.json', 'terraform.tfstate'], answer: 2, explain: 'package-lock.json fixes the exact versions of dependencies: without it, npm ci fails and each machine could install something different.' },
     { q: 'git push fails with "fetch first". What should you do?', options: ['Always run git push --force', 'Run git pull, resolve conflicts and push again', 'Delete Repository', 'Create another remote'], answer: 1, explain: 'Someone has moved up: integrate them with git pull and go back up. --force would overwrite their work.' },
@@ -364,12 +364,12 @@ export const LEVEL11: Level = {
 ## Anatomy
 
 \`\`\`yaml
-trigger:                 # cuándo se ejecuta: push a main
+trigger:                 # run when main receives a push
   branches:
     include: [ main ]
 
 pool:
-  vmImage: ubuntu-latest # agente hospedado por Microsoft (máquina nueva en cada ejecución)
+  vmImage: ubuntu-latest # Microsoft-hosted agent (fresh machine for each run)
 
 variables:
   nodeVersion: '20.x'
@@ -389,8 +389,8 @@ stages:
 \`\`\`
 
 - **trigger**: CI. Each push to \`main\` launches an execution. (\`trigger: none\` = manual only.)
-- **stages → jobs → steps**: phases group jobs; each job is executed in an agent; the steps are \`script\` (bash) or **tasks** (\`task: Nombre@versión\`).
-- **variables** and the macro syntax \`$(nombre)\`. There are predefined variables: \`$(Build.BuildId)\`, \`$(Build.SourceBranch)\`, \`$(Build.ArtifactStagingDirectory)\`...
+- **stages → jobs → steps**: phases group jobs; each job is executed in an agent; the steps are \`script\` (bash) or **tasks** (\`task: Name@version\`).
+- **variables** and the macro syntax \`$(name)\`. There are predefined variables: \`$(Build.BuildId)\`, \`$(Build.SourceBranch)\`, \`$(Build.ArtifactStagingDirectory)\`...
 
 ## Create the pipeline
 
@@ -427,7 +427,7 @@ Each work is executed on a new machine: what you build in the stage **Build** di
 
 With what identity does the pipeline display in Azure? With a **service connection** (*Project settings → Service connections*): a service principal of Entra ID with a role (usually **Contributor**) in a specific **area**. Minimum privilege: Limit it to the application resource group.
 
-## Despliegue
+## Deployment
 
 \`\`\`yaml
 - stage: Deploy
@@ -441,7 +441,7 @@ With what identity does the pipeline display in Azure? With a **service connecti
           steps:
           - task: AzureWebApp@1
             inputs:
-              azureSubscription: 'sc-azure-lab'    # nombre de la conexión de servicio
+              azureSubscription: 'sc-azure-lab'    # service connection name
               appType: webAppLinux
               appName: '$(webAppName)'
               package: '$(Pipeline.Workspace)/drop/app.zip'
@@ -465,12 +465,12 @@ An **environment** (dev, test, prod) in Azure DevOps records what was deployed, 
   condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
   jobs:
   - deployment: Prod
-    environment: prod        # con aprobación configurada en Pipelines > Entornos
+    environment: prod        # approval configured under Pipelines > Environments
     strategy:
       runOnce:
         deploy:
           steps:
-          - script: echo Desplegando en producción
+          - script: echo Deploying to production
 \`\`\`
 
 \`condition\` determines whether a stage runs (\`succeeded()\`, \`failed()\`, \`always()\`, \`eq(...)\`...).
@@ -540,17 +540,17 @@ If the pipeline declares \`parameters:\` at the root, the **Run Pipeline** panel
 
 \`\`\`yaml
 parameters:
-- name: entorno
+- name: environment
   type: string
   default: dev
   values: [dev, prod]
 \`\`\`
 
 \`\`\`bash
-az pipelines run --name plantillas --parameters entorno=prod
+az pipelines run --name plantillas --parameters environment=prod
 \`\`\`
 
-## Three syntax, three moments
+## Three syntax forms and when they evaluate
 
 | Sintaxis | Assessed | Typical use |
 |---|---|---|
@@ -596,7 +596,7 @@ steps:
   displayName: 'npm install y npm test'
 EOF
 git checkout -b feature/ci && git add ci.yml && git commit -m "Pipeline de CI" && git push -u origin feature/ci
-# PR + aprobación + completar (si main está protegida), después:
+# Create, approve and complete a PR (if main is protected), then:
 az pipelines create --name ci --repository lab-devops --branch main --yml-path /ci.yml
 \`\`\`
 Then any changes to main automatically launch the pipeline.`,
@@ -657,7 +657,7 @@ curl https://$APP.azurewebsites.net
           runOnce:
             deploy:
               steps:
-                - script: echo "Desplegando la versión $(Build.BuildNumber) en producción"
+                - script: echo "Deploying version $(Build.BuildNumber) to production"
 \`\`\`
 In **Pipelines → Environments** creates \`prod\` and marks *Require approval*. Run the pipeline: Production phase stops; press **Approve** in execution (or \`az pipelines runs approve --id <id> --stage DeployProd\`).`,
     },
@@ -695,7 +695,7 @@ And in the YAML (branch and PR):
 \`\`\`yaml
 - script: |
     echo "Usando la clave: $API_KEY"
-    test -n "$API_KEY" && echo "La clave llegó al script"
+    test -n "$API_KEY" && echo "The key reached the script"
   displayName: 'Usar el secreto'
   env:
     API_KEY: $(apiKey)
@@ -708,12 +708,12 @@ And in the YAML (branch and PR):
       summary: 'Extract the build steps to a reusable template and choose the environment when running.',
       difficulty: 'Media',
       minutes: 15,
-      scenario: 'Each computer copies and pastes the same build steps into its pipelines. Remove them to a **plant with parameters** in `lab-devops` and create a pipeline that uses it and ask, when running it, in which environment to deploy.',
+      scenario: 'Each computer copies and pastes the same build steps into its pipelines. Remove them to a **template with parameters** in `lab-devops` and create a pipeline that uses it and ask, when running it, in which environment to deploy.',
       steps: [
         { id: 'tpl', title: 'Adds to main a template of templates/ with at least one parameter', detail: 'For example `templates/build.yml` with `parameters:` and `steps:`. If main is protected, lift it up with a branch and a PR.', check: (c) => (Object.entries(headTree(repo(c))).some(([k, v]) => /^templates\/.+\.ya?ml$/.test(k) && /^parameters:/m.test(v) && /^steps:/m.test(v)) ? true : 'There is no template in main templates/*.yml with parameters: and steps:.') },
         { id: 'use', title: 'Create a pipeline whose YAML uses the template with - template:', check: (c) => ((proj(c)?.pipelines ?? []).some((p) => /-\s*template:\s*\/?templates\//.test(headTree(repo(c))[p.yamlPath] ?? '')) ? true : 'No pipeline uses a template/ with - template:.') },
-        { id: 'param', title: 'Declares in that pipeline a parameter in runtime environment with dev and prod values', check: (c) => ((proj(c)?.pipelines ?? []).some((p) => pipelineParameters(headTree(repo(c))[p.yamlPath] ?? '').some((x) => x.name === 'entorno' && ['dev', 'prod'].every((v) => (x.values ?? []).map(String).includes(v)))) ? true : 'No pipeline declares the environment parameter with values: [dev, prod].') },
-        { id: 'run', title: 'Run the pipeline by choosing environment = prod and check the full "YAML" tab', check: (c) => (recentRuns(c, proj(c)).some((r) => ok(r) && r.parameters?.entorno === 'prod' && Object.keys(r.templates ?? {}).some((t) => t.startsWith('templates/'))) ? true : 'There is no correct execution with entorno=prod that uses a template.') },
+        { id: 'param', title: 'Declares in that pipeline a parameter in runtime environment with dev and prod values', check: (c) => ((proj(c)?.pipelines ?? []).some((p) => pipelineParameters(headTree(repo(c))[p.yamlPath] ?? '').some((x) => ['environment','entorno'].includes(x.name) && ['dev', 'prod'].every((v) => (x.values ?? []).map(String).includes(v)))) ? true : 'No pipeline declares the environment parameter with values: [dev, prod].') },
+        { id: 'run', title: 'Run the pipeline by choosing environment = prod and check the full "YAML" tab', check: (c) => (recentRuns(c, proj(c)).some((r) => ok(r) && (r.parameters?.environment ?? r.parameters?.entorno) === 'prod' && Object.keys(r.templates ?? {}).some((t) => t.startsWith('templates/'))) ? true : 'There is no correct execution with environment=prod that uses a template.') },
       ],
       solution: `\`\`\`bash
 cd ~/lab-devops && git checkout main && git pull
@@ -742,8 +742,8 @@ cat > plantillas.yml <<'EOF'
 trigger: none
 
 parameters:
-- name: entorno
-  displayName: Entorno de destino
+- name: environment
+  displayName: Target environment
   type: string
   default: dev
   values:
@@ -757,18 +757,18 @@ steps:
 - template: templates/build.yml
   parameters:
     nodeVersion: '20.x'
-- script: echo "Desplegando en \${{ parameters.entorno }}"
-  displayName: 'Desplegar en \${{ parameters.entorno }}'
+- script: echo "Deploying to \${{ parameters.environment }}"
+  displayName: 'Deploy to \${{ parameters.environment }}'
 EOF
-git add . && git commit -m "Plantilla de compilación" && git push -u origin feature/plantillas
-PR=$(az repos pr create --source-branch feature/plantillas --target-branch main --title "Plantilla de compilación" --query pullRequestId -o tsv)
+git add . && git commit -m "Build template" && git push -u origin feature/plantillas
+PR=$(az repos pr create --source-branch feature/plantillas --target-branch main --title "Build template" --query pullRequestId -o tsv)
 az repos pr set-vote --id $PR --vote approve
 az repos pr update --id $PR --status completed
 az pipelines create --name plantillas --repository lab-devops --branch main --yml-path /plantillas.yml --skip-first-run
-az pipelines run --name plantillas --branch main --parameters entorno=prod
+az pipelines run --name plantillas --branch main --parameters environment=prod
 \`\`\`
 
-If the branch directive requires a validation compilation, wait until it is finished before completing the PR. From the portal: **Pipelines → templates → Run** displays the dropdown *Destiny environment*; and **Edit** opens the editor, where **Validar** checks the YAML and the templates without running anything.`,
+If the branch directive requires a validation compilation, wait until it is finished before completing the PR. From the portal: **Pipelines → templates → Run** displays the dropdown *Target environment*; and **Edit** opens the editor, where **Validate** checks the YAML and the templates without running anything.`,
       wrapUp: 'Now any pipeline can reuse templates/build.yml with a line. Try passing it a parameter that does not exist (cour: network): Validation fails with Unexpected parameter, as in Azure DevOps.',
     },
   ],
@@ -778,7 +778,7 @@ If the branch directive requires a validation compilation, wait until it is fini
     { q: 'How do you get nothing to come into production without human revision?', options: ['With trigger: none', 'With approval in the prod environment', 'With a secret variable', 'With pool: self-hosted'], answer: 1, explain: 'Environmental approval checks stop the phase until someone approves.' },
     { q: 'A secret pipeline variable...', options: ['Always exposed as environment variable', 'It is masked in the records and needs to be mapped with env: to use it in scripts', 'Can be read in the YAML', 'Cannot be used on tasks'], answer: 1, explain: 'Secrets are not automatically exposed to the script environment and are hidden with ***.' },
     { q: 'What does `trigger: none` mean?', options: ['Runs in every push', 'Only run manually (or by another mechanism), not by CI', 'You can never run', 'Runs every night'], answer: 1, explain: 'Turn off the CI trigger.' },
-    { q: 'When is `${{ parameters.entorno }}` evaluated?', options: ['executing each step', 'When compiling the YAML, before the execution begins', 'Only in conditions', 'Never: it\'s a comment'], answer: 1, explain: 'The expressions ${{ }} are build time: so you can add or remove steps with if/each. $(variable) is resolved when running.' },
+    { q: 'When is `${{ parameters.environment }}` evaluated?', options: ['executing each step', 'When compiling the YAML, before the execution begins', 'Only in conditions', 'Never: it\'s a comment'], answer: 1, explain: 'The expressions ${{ }} are build time: so you can add or remove steps with if/each. $(variable) is resolved when running.' },
   ],
 };
 

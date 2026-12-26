@@ -28,7 +28,7 @@ export const LEVEL12: Level = {
 - **Registrations (logs)**: detailed events (each request HTTP, each access to a secret, each administration operation). They are sent to a **working area of Log Analytics** through a **diagnostic configuration** and consulted with **KQL**.
 - **Activity record**: administration operations (who created, changed or deleted what). Always active.
 
-## Alertas
+## Alerts
 
 A **alert rule** monitors a signal and, when the condition is met, alerts a **action group** (mail, SMS, webhook, Azure Function, Logic App...).
 
@@ -106,11 +106,11 @@ az consumption budget create -n presupuesto-lab --amount 50 --category cost --ti
   --start-date 2026-01-01 --end-date 2027-12-31 --thresholds 80 100 --contact-emails {{upn}}
 \`\`\`
 
-## Labels for sharing costs
+## Tags for cost allocation
 
-With labels like \`centroCoste\`, \`proyecto\` or \`propietario\` you can know who spends what. A directive may **require** or **inherit** from the resource group.
+With labels like \`costCenter\`, \`project\` or \`owner\` you can know who spends what. A directive may **require** or **inherit** from the resource group.
 
-## Bloqueos
+## Resource locks
 
 - **CanNotDelete** (Delete): Can be used and modified, but not deleted.
 - **ReadOnly** (Read only): neither modify nor delete.
@@ -221,14 +221,14 @@ You can also use the query editor in **Monitor → Records**.`,
       minutes: 15,
       scenario: 'Finance and security ask you for minimum rules for rg-nivel12: to know how much it costs, that no one deletes it by mistake and that only Europe is used.',
       steps: [
-        { id: 'tag', title: 'Label rg-nivel12 with centerCost = it-operaciones', check: (c) => (c.rg('rg-nivel12')?.tags?.centroCoste === 'it-operaciones' ? true : 'The centroCoste=it-operaciones label is missing in rg-nivel12.') },
+        { id: 'tag', title: 'Tag rg-nivel12 with costCenter=it-operations', check: (c) => ((c.rg('rg-nivel12')?.tags?.costCenter !== undefined ? c.rg('rg-nivel12')?.tags?.costCenter === 'it-operations' : c.rg('rg-nivel12')?.tags?.centroCoste === 'it-operaciones') ? true : 'The costCenter=it-operations tag is missing in rg-nivel12.') },
         { id: 'budget', title: 'Create a monthly budget with email alerts', check: (c) => (c.s.budgets.length && c.s.budgets.some((b) => b.contactEmails.length) ? true : 'There is no budget with contact mail.') },
         { id: 'policy', title: 'Assigns the "Allowed locations" directive to rg-nivel12 (only westeurope and northeurope)', check: (c) => (c.s.policyAssignments.some((a) => a.policyDefinitionId.includes('e56962a6-4747-49cd-b67b-bf8b01975c4c') && a.scope.toLowerCase().endsWith('/resourcegroups/rg-nivel12')) ? true : 'There is no Allowed locations assignment in the rg-nivel12 domain.') },
         { id: 'denied', title: 'Try to create a resource in easyus within rg-nivel12 and check that the directive denies it', check: (c) => (c.s.activityLog.some((e) => e.category === 'Policy' && e.status === 'Failed' && inRg(c, 'rg-nivel12')(e.resourceId) && new Date(e.time).getTime() >= c.since) ? true : 'There is still no operation denied by Azure Policy in rg-nivel12.') },
         { id: 'lock', title: 'Put a CanNotDelete lock on rg-nivel12 and check that it cannot be removed', check: (c) => { const l = c.s.locks.some((x) => x.level === 'CanNotDelete' && x.scope.toLowerCase().endsWith('/resourcegroups/rg-nivel12')); if (!l) return 'rg-nivel12 does not have a CanNotDelete lock.'; return c.failed(/az group delete.*rg-nivel12/) ? true : 'Try deleting the group (az group delete -n rg-nivel12 --yes) to see the ScopeLocked error.'; } },
       ],
       solution: `\`\`\`bash
-az group update -n rg-nivel12 --tags centroCoste=it-operaciones
+az group update -n rg-nivel12 --tags costCenter=it-operations
 az consumption budget create -n presupuesto-lab --amount 50 --category cost --time-grain monthly --start-date 2026-01-01 --end-date 2027-12-31 --thresholds 80 100 --contact-emails $(az account show --query user.name -o tsv)
 RG_ID=$(az group show -n rg-nivel12 --query id -o tsv)
 az policy assignment create -n solo-europa --policy e56962a6-4747-49cd-b67b-bf8b01975c4c --scope $RG_ID --params '{"listOfAllowedLocations":{"value":["westeurope","northeurope"]}}'
@@ -248,13 +248,13 @@ az group delete -n rg-nivel12 --yes                                             
       steps: [
         { id: 'bytype', title: 'Count your resources by type with az graph query', check: (c) => c.ran(/graph query.*summarize.*by\s+type/i) || 'Use az graph query with "summarize count() by type".' },
         { id: 'vmsize', title: 'Lists the VM with its size (properties.hardwareProfile.vmSize)', check: (c) => c.ran(/graph query.*virtualmachines.*hardwareProfile\.vmSize/i, { source: ['shell', 'typed', 'portal'] }) || "Filter by type , 'microsoft.compute/virtualmachines' and project properties.hardwareProfile.vmSize." },
-        { id: 'tags', title: 'Find resources that don\'t have the CenterCost tag', check: (c) => c.ran(/graph query.*tags.*centroCoste/i, { source: ['shell', 'typed', 'portal'] }) || "Filter with isempty(tags['centrocoste'])." },
+        { id: 'tags', title: 'Find resources that don\'t have the costCenter tag', check: (c) => c.ran(/graph query.*tags.*(?:costCenter|centroCoste)/i, { source: ['shell', 'typed', 'portal'] }) || "Filter with isempty(tags['costCenter'])." },
         { id: 'portal', title: 'Run a query in the Resource Graph Explorer portal', check: (c) => c.ran(/graph query/, { source: 'portal' }) || 'Open All Services → Resource Graph Explorer and run a query.' },
       ],
       solution: `\`\`\`bash
 az graph query -q "Resources | summarize total = count() by type | order by total desc" -o table
 az graph query -q "Resources | where type =~ 'microsoft.compute/virtualmachines' | project name, resourceGroup, tamano = properties.hardwareProfile.vmSize" -o table
-az graph query -q "Resources | where isempty(tags['centroCoste']) | project name, type, resourceGroup" -o table
+az graph query -q "Resources | where isempty(tags['costCenter']) | project name, type, resourceGroup" -o table
 \`\`\`
 
 Then open **Resource Graph Explorer** in the portal (see above), choose an example query and click **Run query**. If the result has a numerical column, you will also see a bar chart.`,
@@ -285,29 +285,29 @@ export const LEVEL13: Level = {
       body: `The time has come to prove that you are a **authentic engineer DevOps**. You will set up, from start to finish, the platform of an application as a professional team would:
 
 \`\`\`
- Desarrollador ──git push──► Azure Repos (main protegida, PR)
+ Developer ──git push──► Azure Repos (protected main, PR)
                                    │
                                    ▼
                          Azure Pipelines (YAML)
                  ┌───────────┬─────────────┬──────────────────┐
                  │ Build     │ Deploy dev  │ Deploy prod      │
-                 │ npm test  │ (automático)│ (con aprobación) │
+                 │ npm test  │ (automatic)│ (with approval) │
                  └─────┬─────┴──────┬──────┴────────┬─────────┘
-                       │ artefacto  │               │
+                       │ artifact  │               │
                        ▼            ▼               ▼
-                 rg-final:  App Service (identidad administrada) ──► Key Vault (secretos)
-                            Log Analytics + alertas + grupo de acciones
-                            Bloqueo + presupuesto + etiquetas
+                 rg-final:  App Service (managed identity) ──► Key Vault (secrets)
+                            Log Analytics + alerts + action group
+                            Lock + budget + tags
 \`\`\`
 
 ## Principles to apply
 
-1. **All as code**: infrastructure with Bicep/ARM/Terraform and pipeline in YAML within the repository.
+1. **Everything as code**: infrastructure with Bicep/ARM/Terraform and pipeline in YAML within the repository.
 2. **Minimum privilege**: Service connection only has access to \`rg-final\`; app reads secrets with its managed identity.
 3. ** Zero secrets in code**: Key Vault + references from App Service.
 4. **Nothing comes to production without revision**: PR with \`main\` revision and \`prod\` environment approval.
-5. **If not measured, there is not**: alerts about the application with mail notice.
-6. **Government**: owner and cost labels, block against erasure and budget.
+5. **Monitor what you deploy**: alerts about the application with mail notice.
+6. **Governance**: owner and cost labels, block against erasure and budget.
 
 ## Tips
 
@@ -327,7 +327,7 @@ export const LEVEL13: Level = {
 - **AZ-104** (Azure Administrator): levels 3-7 and 12.
 - **AZ-400** (DevOps Engineer Expert): niveles 8-13.
 
-## Themes to deepen
+## Topics to explore next
 
 - **GitHub Actions** (the alternative of GitHub to Azure Pipelines, with the same concepts).
 - **Workload identity federation (OIDC)** for secretless pipelines.
@@ -351,14 +351,14 @@ Everything you've done here works the same in Azure. Open a free **account**, se
       minutes: 90,
       scenario: `The startup **Shop Cloud** hires you to mount its platform. Requirements:
 
-- All in the group **rg-final** (\`proyecto=tienda-nube\` and \`propietario\` labels).
+- All in the group **rg-final** (\`project=cloud-shop\` and \`owner\` labels).
 - The application (\`~/samples/app-node\`) in **App Service**, deployed ** only by a pipeline** of Azure DevOps in the project **final**.
 - Phases **Build → dev → prod**, with **approval** for prod.
 - The database password in **Key Vault**, read by the app with its **identity managed**.
 - **Alert** of HTTP 5xx errors with mail notice.
 - **Blocking** against erasing and **budget** monthly.`,
       steps: [
-        { id: 'rg', title: 'Create rg-final with proyecto=tienda-nube tags and owner', check: (c) => { const g = c.rg('rg-final'); if (!g) return 'There is no rg-final.'; return g.tags?.proyecto === 'tienda-nube' && g.tags?.propietario ? true : 'rg-final requires the tags proyecto=tienda-nube and your name> owner.'; } },
+        { id: 'rg', title: 'Create rg-final with project=cloud-shop and owner tags', check: (c) => { const g = c.rg('rg-final'); if (!g) return 'There is no rg-final.'; return (g.tags?.project !== undefined ? g.tags.project === 'cloud-shop' : g.tags?.proyecto === 'tienda-nube') && (g.tags?.owner ?? g.tags?.propietario) ? true : 'rg-final requires project=cloud-shop and owner=<your name>.'; } },
         { id: 'iac', title: 'Create infrastructure (plan + web app) with a ARM/Bicep implementation in rg-final', check: (c) => (c.s.deployments.some((d) => d.resourceGroup.toLowerCase() === 'rg-final' && d.provisioningState === 'Succeeded') && c.site('rg-final') ? true : 'You need a correct implementation (az deployment group create) that creates the web app in rg-final.') },
         { id: 'kv', title: 'Key Vault with the secret DbPassword and the app reading it by reference to your identity', check: (c) => { const site = c.site('rg-final'); if (!site) return false; if (!c.one(T.kv, c.inRg('rg-final'))) return 'There is no Key Vault in rg-final.'; return kvRefResolved(site) ? true : 'The app does not have any Key Vault reference that is resolved.'; } },
         { id: 'repo', title: 'Final project in Azure DevOps with app code and main protected (≥1 reviewer)', check: (c) => { const p = fp(c); if (!p) return 'There is no final project in Azure DevOps.'; const r = p.repos.find((x) => Object.keys(x.branches).length); if (!r) return 'The final project repository is empty.'; return (r.policies?.minReviewers ?? 0) >= 1 ? true : 'Protects main with at least one reviewer.'; } },
@@ -371,12 +371,12 @@ Everything you've done here works the same in Azure. Open a free **account**, se
       solution: `A possible complete solution (adapt it to your names):
 
 \`\`\`bash
-# 1. Grupo e infraestructura como código
-az group create -n rg-final -l westeurope --tags proyecto=tienda-nube propietario={{name}}
+# 1. Resource group and infrastructure as code
+az group create -n rg-final -l westeurope --tags project=cloud-shop owner={{name}}
 az deployment group create -g rg-final -f ~/samples/bicep/main.bicep -p entorno=prod
 APP=$(az webapp list -g rg-final --query "[0].name" -o tsv)
 
-# 2. Secretos con identidad administrada
+# 2. Secrets with managed identity
 KV=kv-final-$RANDOM
 az keyvault create -g rg-final -n $KV --enable-rbac-authorization true
 az role assignment create --assignee $(az ad signed-in-user show --query id -o tsv) --role "Key Vault Secrets Officer" --scope $(az keyvault show -n $KV --query id -o tsv)
@@ -390,10 +390,10 @@ az devops project create --name final
 az devops configure --defaults project=final
 az repos import create --git-source-url https://github.com/azure-lab/app-node --repository final
 \`\`\`
-In the DevOps portal: \`sc-azure-lab\` service connection with scope **rg-final**, environment **prod** with approval, and in the repository edits \`azure-pipelines.yml\`: pon \`webAppName\` and adds a \`DeployProd\` phase with \`environment: prod\` (as at level 11). Create the pipeline, run it and approve prod. Then protect main with 1 reviewer.
+In the DevOps portal: \`sc-azure-lab\` service connection with scope **rg-final**, environment **prod** with approval, and in the repository edits \`azure-pipelines.yml\`: set \`webAppName\` and adds a \`DeployProd\` phase with \`environment: prod\` (as at level 11). Create the pipeline, run it and approve prod. Then protect main with 1 reviewer.
 
 \`\`\`bash
-# 4. Supervisión y gobierno
+# 4. Monitoring and governance
 az monitor action-group create -g rg-final -n ag-final --short-name final --action email admin $(az account show --query user.name -o tsv)
 az monitor metrics alert create -g rg-final -n errores-5xx --scopes $(az webapp show -g rg-final -n $APP --query id -o tsv) --condition "total Http5xx > 5" --window-size 5m --action ag-final
 az lock create -n no-borrar -g rg-final --lock-type CanNotDelete

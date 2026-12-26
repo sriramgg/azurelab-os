@@ -53,3 +53,7 @@ kubectl exec deployment/web -n training -- curl http://web:80/
 ```
 
 The lab supports up to 100 replicas per deployment. The portal edits single-port services. Use the simulated `kubectl apply -f` for multi-port manifests. The HTTP test exercises a service from inside the simulated cluster. It does not verify external connectivity, actual container execution or production network policy.
+
+## Independent readiness and liveness timing
+
+In the deployment's **Probes** editor, set each HTTP path, period (1–300 seconds) and failure threshold (1–10) independently. For example, readiness can use 8 seconds and 4 failures while liveness uses 12 seconds and 2 failures. Blank paths disable that check. Existing probe values remain unchanged until you save.
